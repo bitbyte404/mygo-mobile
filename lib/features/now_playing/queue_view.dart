@@ -62,7 +62,7 @@ class _QueueViewState extends State<QueueView> {
                       const SizedBox(width: 14),
                       Expanded(
                         child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(t.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: white)),
+                          Text(t.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: white)),
                           const SizedBox(height: 3),
                           Text(t.artistNames, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: white.withValues(alpha: 0.55))),
                         ]),

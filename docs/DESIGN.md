@@ -34,12 +34,13 @@ The app follows the system light/dark setting (or the one chosen in Settings).
 
 ## Type (sizes in dp; weights; tracking)
 
-From `ui_pages.go`, `ui_player.go`, `ui_nowplaying.go`: page heading 30/700 −0.6 (26 on a phone)
-with a 12/600 +0.4 line above it; section 19/700 −0.3; playlist/album title 30/800 −0.6 (24 on a
+From `ui_pages.go`, `ui_player.go`, `ui_nowplaying.go` (with heavy desktop weights softened to
+`w600`/`w500` so Android CJK variable fonts stay crisp): page heading 30/600 −0.6 (26 on a phone)
+with a 12/500 +0.4 line above it; section 19/600 −0.3; playlist/album title 30/600 −0.6 (24 on a
 phone); track row 14/500 (15 on a phone) over 12.5 artists; card name 13/500 ×1.35 over 12;
-sidebar entry 13.5/500; player bar 13.5/600 over 12, times 10.5 tabular; pills 14/600; Now
-Playing title 22/700 −0.3, artists 15, times 11 tabular, tabs 13/600; lyrics 30/800 ×1.25 −0.4
-(24 on a phone), translations 17/600 at 70%. Fonts are the platform's (Roboto + Noto CJK on Android).
+sidebar entry 13.5/500; player bar 13.5/500 over 12, times 10.5 tabular; pills 14/500; Now
+Playing title 22/600 −0.3, artists 15, times 11 tabular, tabs 13/500; lyrics 30/600 ×1.25 −0.4
+(24 on a phone), translations 17/500 at 70%. Fonts are the platform's (Roboto + Noto CJK on Android).
 
 ## Shape and spacing
 
@@ -111,12 +112,14 @@ parameters are unknown; a 240 ms / 0.15-bounce spring stands in for it.
 
 - **Width classes** (`widthClassOf`): compact < 600 dp: tab bar (Home, Search, 我的) + a floating
   mini player card; Home shows the plugin's other pages as chips and the library tab lists them
-  (the desktop sidebar's job). Medium 600–840: an icon rail + the desktop player bar. Expanded ≥ 840
-  (tablets, foldables open, landscape): the desktop layout — 232 dp sidebar (source switcher,
-  search, the plugin's navigation, 我的歌单, account / plugins / settings), content with card grids,
-  the 84 dp player bar, Now Playing with cover and lyrics side by side.
-- **Now Playing** on a phone: a pane switcher (歌词 / 播放队列 / 评论) at the top right; the cover pane
-  by default (tap the cover for lyrics); with a pane open the cover shrinks into the title row.
+  (the desktop sidebar's job). Medium 600–840 (and phones in landscape with height < 500 dp): an
+  icon rail + the player bar. Expanded ≥ 840 (tablets, foldables open): the desktop layout — 232 dp
+  sidebar (source switcher, search, the plugin's navigation, 我的歌单, account / plugins / settings),
+  content with card grids, the 84 dp player bar, Now Playing with cover and lyrics side by side.
+- **Now Playing** on a phone: in portrait, a pane switcher (歌词 / 播放队列 / 评论) at the top right and
+  the cover pane by default (tap the cover for lyrics; with a pane open the cover shrinks into the
+  title row); in landscape (height < 520 dp, width ≥ 600 dp), a compact side-by-side layout with a
+  top-left close button so cover, progress and transport controls fit alongside compact lyrics.
 - **Edge to edge**: everything draws under the status and navigation bars (transparent, no contrast
   scrim, cutout `shortEdges`); bars' icons are dark on the light theme, light on the dark theme and
   over Now Playing's artwork (chosen from the backdrop's luminance). Content is padded by

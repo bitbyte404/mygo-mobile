@@ -244,8 +244,8 @@ class SkeletonCollectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final compact = isCompact(context);
-    final w = MediaQuery.sizeOf(context).width;
-    final size = compact ? math.min(w * 0.5, 200.0) : MgSize.headerCover;
+    final sz = MediaQuery.sizeOf(context);
+    final size = compact ? math.min(sz.width * 0.5, 200.0) : (sz.height < 500 ? 152.0 : MgSize.headerCover);
     final art = round ? MgBone.circle(size) : MgBone.square(size, radius: MgRadius.header);
     final text = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
       const MgBone(width: 64, height: 10),

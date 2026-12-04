@@ -8,6 +8,8 @@
 // bars draw under the status and navigation bars; the content learns the
 // room they take (system insets plus the app's own bars) from MediaQuery
 // padding, so nothing it shows is hidden under them.
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -100,6 +102,12 @@ class _AppShellState extends State<AppShell> {
         final mq = MediaQuery.of(context);
         final vp = mq.viewPadding;
         final wc = widthClassOf(mq.size.width);
+        // Phone in landscape: wide enough for side-by-side Now Playing and an
+        // icon rail, but too short vertically for the 232dp desktop sidebar.
+        final short = mq.size.height < 500;
+        final shellWc = short && wc == MgWidth.expanded ? MgWidth.medium : wc;
+        final npWide = wc == MgWidth.expanded || (short && mq.size.width >= 600);
+        final barH = short ? 72.0 : MgSize.playerBarHeight;
         final homeKey = _homeKey(entries);
         final atHome = shellState.dest == homeKey;
 
@@ -118,7 +126,7 @@ class _AppShellState extends State<AppShell> {
                   controller: _hero,
                   child: Navigator(
                     key: contentNavKey,
-                    pages: [_TabPage(key: ValueKey('${p?.id}/${shellState.dest}/${shellState.gen}'), child: PageStorage(bucket: _scroll, child: _root(p, entries, wc)))],
+                    pages: [_TabPage(key: ValueKey('${p?.id}/${shellState.dest}/${shellState.gen}'), child: PageStorage(bucket: _scroll, child: _root(p, entries, shellWc)))],
                     onDidRemovePage: (_) {},
                   ),
                 ),
@@ -126,7 +134,7 @@ class _AppShellState extends State<AppShell> {
             );
 
         Widget body;
-        if (wc == MgWidth.compact) {
+        if (shellWc == MgWidth.compact) {
           body = ValueListenableBuilder<Track?>(
             valueListenable: svc.player.current,
             builder: (context, track, _) {
@@ -153,17 +161,17 @@ class _AppShellState extends State<AppShell> {
             },
           );
         } else {
-          final railW = (wc == MgWidth.expanded ? MgSize.sidebarWidth : MgSize.railWidth) + vp.left;
+          final railW = (shellWc == MgWidth.expanded ? MgSize.sidebarWidth : MgSize.railWidth) + vp.left;
           body = Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Container(
               width: railW,
               padding: EdgeInsets.only(left: vp.left),
               decoration: BoxDecoration(color: pal.sidebar, border: Border(right: BorderSide(color: pal.hairline, width: 0.5))),
-              child: wc == MgWidth.expanded ? _Sidebar(plugin: p, entries: entries) : _Rail(entries: entries, plugin: p),
+              child: shellWc == MgWidth.expanded ? _Sidebar(plugin: p, entries: entries) : _Rail(entries: entries, plugin: p),
             ),
             Expanded(
               child: Stack(children: [
-                Positioned.fill(child: content(EdgeInsets.fromLTRB(0, vp.top, vp.right, MgSize.playerBarHeight + vp.bottom))),
+                Positioned.fill(child: content(EdgeInsets.fromLTRB(0, vp.top, vp.right, barH + vp.bottom))),
                 Positioned(
                   left: 0,
                   right: 0,
@@ -171,7 +179,7 @@ class _AppShellState extends State<AppShell> {
                   child: Container(
                     padding: EdgeInsets.only(bottom: vp.bottom, right: vp.right),
                     decoration: BoxDecoration(color: pal.bg.withValues(alpha: 0.96), border: Border(top: BorderSide(color: pal.hairline, width: 0.5))),
-                    child: const PlayerBar(),
+                    child: PlayerBar(height: barH),
                   ),
                 ),
               ]),
@@ -192,7 +200,7 @@ class _AppShellState extends State<AppShell> {
               color: pal.bg,
               child: Stack(children: [
                 Positioned.fill(child: body),
-                Positioned.fill(child: NowPlayingLayer(wide: wc == MgWidth.expanded)),
+                Positioned.fill(child: NowPlayingLayer(wide: npWide)),
               ]),
             ),
           ),
@@ -230,7 +238,7 @@ class _TabBar extends StatelessWidget {
               child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                 MgIcon(items[i].$1, size: 22, color: i == selected ? p.accent : p.muted),
                 const SizedBox(height: 3),
-                Text(items[i].$2, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: i == selected ? p.accent : p.muted)),
+                Text(items[i].$2, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w500, color: i == selected ? p.accent : p.muted)),
               ]),
             ),
           ),
@@ -317,7 +325,7 @@ class _SidebarState extends State<_Sidebar> {
           borderRadius: BorderRadius.circular(7),
           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
           child: Row(children: [
-            Flexible(child: Text(pl?.name ?? s['appName'], maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: p.muted))),
+            Flexible(child: Text(pl?.name ?? s['appName'], maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: p.muted))),
             if (svc.plugins.plugins.length > 1) ...[const SizedBox(width: 4), MgIcon(MgIcons.upDown, size: 11, color: p.faint)],
           ]),
         ),
@@ -340,7 +348,7 @@ class _SidebarState extends State<_Sidebar> {
                   return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     Padding(
                       padding: const EdgeInsets.fromLTRB(10, 18, 10, 6),
-                      child: Text(s['myPlaylists'], style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: p.muted)),
+                      child: Text(s['myPlaylists'], style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500, color: p.muted)),
                     ),
                     for (final l in lists.take(30)) _NavItem(icon: MgIcons.playlist, label: l.name, selected: false, onTap: () => pushPage(context, PlaylistScreen(pluginId: pl!.id, playlist: l))),
                   ]);
@@ -367,13 +375,15 @@ class _Rail extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.mg;
     final s = svc.s;
-    final top = MediaQuery.viewPaddingOf(context).top;
+    final mq = MediaQuery.of(context);
+    final vp = mq.viewPadding;
+    final short = mq.size.height < 500;
     Widget item(MgIconData icon, String label, String dest) {
       final on = shellState.dest == dest;
       return Tooltip(
         message: label,
         child: Padding(
-          padding: const EdgeInsets.only(bottom: 6),
+          padding: EdgeInsets.only(bottom: short ? 4 : 6),
           child: Pressable(
             onTap: () => shellState.go(dest),
             pressedScale: 0.9,
@@ -381,25 +391,35 @@ class _Rail extends StatelessWidget {
             pressedColor: p.hover,
             borderRadius: BorderRadius.circular(12),
             semanticLabel: label,
-            child: SizedBox(width: 52, height: 44, child: Center(child: MgIcon(icon, size: 20, color: on ? p.accent : p.text))),
+            child: SizedBox(width: 52, height: short ? 38 : 44, child: Center(child: MgIcon(icon, size: 20, color: on ? p.accent : p.text))),
           ),
         ),
       );
     }
 
+    final foot = [
+      item(MgIcons.user, s['me'], 'library'),
+      item(MgIcons.plug, s['plugins'], 'plugins'),
+      item(MgIcons.settings, s['settings'], 'settings'),
+    ];
     return Padding(
-      padding: EdgeInsets.only(top: top + 14, bottom: 14),
-      child: Column(children: [
-        Expanded(
-          child: ListView(padding: EdgeInsets.zero, children: [
-            for (final e in entries) Center(child: item(navIcon(e.icon), e.title, e.key)),
-            if (plugin != null && plugin!.can('search')) Center(child: item(MgIcons.search, s['search'], 'search')),
-          ]),
-        ),
-        item(MgIcons.user, s['me'], 'library'),
-        item(MgIcons.plug, s['plugins'], 'plugins'),
-        item(MgIcons.settings, s['settings'], 'settings'),
-      ]),
+      padding: EdgeInsets.only(top: vp.top + (short ? 6 : 14), bottom: math.max(short ? 8 : 14, vp.bottom)),
+      child: mq.size.height < 320
+          ? ListView(padding: EdgeInsets.zero, children: [
+              for (final e in entries) Center(child: item(navIcon(e.icon), e.title, e.key)),
+              if (plugin != null && plugin!.can('search')) Center(child: item(MgIcons.search, s['search'], 'search')),
+              Divider(height: 12, indent: 14, endIndent: 14, color: p.hairline),
+              for (final w in foot) Center(child: w),
+            ])
+          : Column(children: [
+              Expanded(
+                child: ListView(padding: EdgeInsets.zero, children: [
+                  for (final e in entries) Center(child: item(navIcon(e.icon), e.title, e.key)),
+                  if (plugin != null && plugin!.can('search')) Center(child: item(MgIcons.search, s['search'], 'search')),
+                ]),
+              ),
+              ...foot,
+            ]),
     );
   }
 }
@@ -421,7 +441,7 @@ class _SourceChip extends StatelessWidget {
         borderRadius: BorderRadius.circular(7),
         padding: const EdgeInsets.fromLTRB(0, 4, 8, 8),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Text(svc.plugins.active?.name ?? '', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: p.muted)),
+          Text(svc.plugins.active?.name ?? '', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: p.muted)),
           const SizedBox(width: 4),
           MgIcon(MgIcons.upDown, size: 11, color: p.faint),
         ]),

@@ -136,18 +136,20 @@ const losslessGold = Color(0xFFF5D58A);
 /// Now Playing's base under the artwork colors (ui_nowplaying.go).
 const npBase = Color(0xFF0B0B0D);
 
-/// Type sizes, weights and tracking (letterSpacing) from the desktop pages.
+/// Type sizes, weights and tracking (letterSpacing) from the desktop pages,
+/// with display/bold weights softened to w600/w500 so CJK variable fonts on
+/// Android (MiSans, HarmonyOS Sans, Noto CJK VF) stay crisp rather than heavy.
 class MgType {
   MgType._();
-  // Page heading (ui_pages.go heading): 30/700, -0.6; its line above 12/600 +0.4.
-  static const heading = TextStyle(fontSize: 30, fontWeight: FontWeight.w700, letterSpacing: -0.6, height: 1.2);
-  static const headingCompact = TextStyle(fontSize: 26, fontWeight: FontWeight.w700, letterSpacing: -0.5, height: 1.2); // mobile
-  static const eyebrow = TextStyle(fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 0.4);
-  // Section (ui_pages.go section): 19/700, -0.3.
-  static const section = TextStyle(fontSize: 19, fontWeight: FontWeight.w700, letterSpacing: -0.3);
-  // Playlist header title: 30/800, -0.6, line height 1.2.
-  static const pageTitle = TextStyle(fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: -0.6, height: 1.2);
-  static const pageTitleCompact = TextStyle(fontSize: 24, fontWeight: FontWeight.w800, letterSpacing: -0.5, height: 1.2); // mobile
+  // Page heading (ui_pages.go heading): 30/600, -0.6; its line above 12/500 +0.4.
+  static const heading = TextStyle(fontSize: 30, fontWeight: FontWeight.w600, letterSpacing: -0.6, height: 1.2);
+  static const headingCompact = TextStyle(fontSize: 26, fontWeight: FontWeight.w600, letterSpacing: -0.5, height: 1.2); // mobile
+  static const eyebrow = TextStyle(fontSize: 12, fontWeight: FontWeight.w500, letterSpacing: 0.4);
+  // Section (ui_pages.go section): 19/600, -0.3.
+  static const section = TextStyle(fontSize: 19, fontWeight: FontWeight.w600, letterSpacing: -0.3);
+  // Playlist header title: 30/600, -0.6, line height 1.2.
+  static const pageTitle = TextStyle(fontSize: 30, fontWeight: FontWeight.w600, letterSpacing: -0.6, height: 1.2);
+  static const pageTitleCompact = TextStyle(fontSize: 24, fontWeight: FontWeight.w600, letterSpacing: -0.5, height: 1.2); // mobile
   // Track row: name 14/500, artists 12.5, number 13 tabular, time 12.5 tabular.
   static const rowTitle = TextStyle(fontSize: 14, fontWeight: FontWeight.w500);
   static const rowSub = TextStyle(fontSize: 12.5);
@@ -157,22 +159,22 @@ class MgType {
   static const cardSub = TextStyle(fontSize: 12);
   // Sidebar entry: 13.5/500.
   static const nav = TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500);
-  // Player bar: title 13.5/600, artists 12, times 10.5 tabular.
-  static const barTitle = TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600);
+  // Player bar: title 13.5/500, artists 12, times 10.5 tabular.
+  static const barTitle = TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500);
   static const barSub = TextStyle(fontSize: 12);
   static const barTime = TextStyle(fontSize: 10.5, fontFeatures: tnum);
-  // Pill button label 14/600.
-  static const pill = TextStyle(fontSize: 14, fontWeight: FontWeight.w600);
-  // Now Playing: title 22/700 -0.3, artists 15, times 11 tabular, tab 13/600.
-  static const npTitle = TextStyle(fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: -0.3);
+  // Pill button label 14/500.
+  static const pill = TextStyle(fontSize: 14, fontWeight: FontWeight.w500);
+  // Now Playing: title 22/600 -0.3, artists 15, times 11 tabular, tab 13/500.
+  static const npTitle = TextStyle(fontSize: 22, fontWeight: FontWeight.w600, letterSpacing: -0.3);
   static const npArtist = TextStyle(fontSize: 15);
   static const npTime = TextStyle(fontSize: 11, fontFeatures: tnum);
-  static const npTab = TextStyle(fontSize: 13, fontWeight: FontWeight.w600);
-  // Lyrics: 30/800, line height 1.25, -0.4; translation 17/600 (ui_nowplaying.go lyricsPane).
-  static const lyric = TextStyle(fontSize: 30, fontWeight: FontWeight.w800, height: 1.25, letterSpacing: -0.4);
-  static const lyricCompact = TextStyle(fontSize: 24, fontWeight: FontWeight.w800, height: 1.25, letterSpacing: -0.4); // mobile
-  static const lyricTranslation = TextStyle(fontSize: 17, fontWeight: FontWeight.w600);
-  static const badge = TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, letterSpacing: 0.6);
+  static const npTab = TextStyle(fontSize: 13, fontWeight: FontWeight.w500);
+  // Lyrics: 30/600, line height 1.25, -0.4; translation 17/500 (ui_nowplaying.go lyricsPane).
+  static const lyric = TextStyle(fontSize: 30, fontWeight: FontWeight.w600, height: 1.25, letterSpacing: -0.4);
+  static const lyricCompact = TextStyle(fontSize: 24, fontWeight: FontWeight.w600, height: 1.25, letterSpacing: -0.4); // mobile
+  static const lyricTranslation = TextStyle(fontSize: 17, fontWeight: FontWeight.w500);
+  static const badge = TextStyle(fontSize: 9.5, fontWeight: FontWeight.w600, letterSpacing: 0.6);
 }
 
 /// Corner radii (DIPs).

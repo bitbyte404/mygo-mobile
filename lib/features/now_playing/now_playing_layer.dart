@@ -362,15 +362,15 @@ class _NowPlayingView extends StatelessWidget {
     ]);
   }
 
-  Widget _pane(NpPane pane, {required bool compact}) {
+  Widget _pane(NpPane pane, {required bool compact, bool? insetLeft}) {
     return switch (pane) {
       NpPane.queue => const QueueView(key: ValueKey('queue')),
       NpPane.comments => CommentsView(key: ValueKey('comments/${track.key}'), track: track),
-      _ => LyricsView(key: const ValueKey('lyrics'), track: track, compact: compact),
+      _ => LyricsView(key: const ValueKey('lyrics'), track: track, compact: compact, insetLeft: insetLeft),
     };
   }
 
-  Widget _cover(double size) {
+  Widget _cover(double size, {bool short = false}) {
     return ValueListenableBuilder<bool>(
       valueListenable: svc.player.playingN,
       builder: (context, playing, child) => AnimatedScale(
@@ -387,25 +387,30 @@ class _NowPlayingView extends StatelessWidget {
           key: coverKey,
           width: size,
           height: size,
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), boxShadow: const [BoxShadow(color: Color.fromRGBO(0, 0, 0, 0.55), blurRadius: 60, spreadRadius: -12, offset: Offset(0, 30))]),
-          child: CoverArt(track.album.imageUrl, size: size, radius: 16, placeholderColor: Colors.white.withValues(alpha: 0.08)),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(short ? 14 : 16),
+            boxShadow: [BoxShadow(color: const Color.fromRGBO(0, 0, 0, 0.55), blurRadius: short ? 36 : 60, spreadRadius: short ? -8 : -12, offset: Offset(0, short ? 18 : 30))],
+          ),
+          child: CoverArt(track.album.imageUrl, size: size, radius: short ? 14 : 16, placeholderColor: Colors.white.withValues(alpha: 0.08)),
         ),
       ),
     );
   }
 
-  Widget _meta({required bool big}) {
+  Widget _meta({required bool big, double? titleSize, double minTouch = 44}) {
     final white = Colors.white;
+    final tSize = titleSize ?? (big ? 22.0 : 17.0);
+    final aSize = big ? 15.0 : 14.0;
     return Row(children: [
       Expanded(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-          Text(track.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: (big ? MgType.npTitle : MgType.npTitle.copyWith(fontSize: 17)).copyWith(color: white)),
-          const SizedBox(height: 4),
-          Text(track.artistNames, maxLines: 1, overflow: TextOverflow.ellipsis, style: (big ? MgType.npArtist : MgType.npArtist.copyWith(fontSize: 14)).copyWith(color: white.withValues(alpha: 0.6))),
+          Text(track.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: MgType.npTitle.copyWith(fontSize: tSize, height: 1.25, color: white)),
+          SizedBox(height: big ? 4 : 2),
+          Text(track.artistNames, maxLines: 1, overflow: TextOverflow.ellipsis, style: MgType.npArtist.copyWith(fontSize: aSize, height: 1.25, color: white.withValues(alpha: 0.6))),
         ]),
       ),
-      LikeButton(track: track, size: big ? 22 : 20, color: white.withValues(alpha: 0.7)),
-      MoreButton(track: track, size: big ? 22 : 20, color: white.withValues(alpha: 0.7)),
+      LikeButton(track: track, size: big ? 22 : 20, minTouch: minTouch, color: white.withValues(alpha: 0.7)),
+      MoreButton(track: track, size: big ? 22 : 20, minTouch: minTouch, color: white.withValues(alpha: 0.7)),
     ]);
   }
 
@@ -440,7 +445,7 @@ class _NowPlayingView extends StatelessWidget {
                 ? LayoutBuilder(
                     key: const ValueKey('cover'),
                     builder: (context, c) {
-                      final size = math.max(120.0, math.min(c.maxWidth - 56, c.maxHeight - 24));
+                      final size = math.min(math.max(0.0, c.maxWidth - 56), math.max(0.0, c.maxHeight - 24)).clamp(0.0, 400.0);
                       return Center(child: GestureDetector(onTap: () => nowPlaying.choose(NpPane.lyrics), child: _cover(size)));
                     },
                   )
@@ -474,10 +479,101 @@ class _NowPlayingView extends StatelessWidget {
     final pad = MediaQuery.viewPaddingOf(context);
     final white = Colors.white;
     final size = MediaQuery.sizeOf(context);
-    final padX = math.max(56.0, (size.width - 1280) / 2) + math.max(pad.left, pad.right);
-    final cover = math.min(math.min(size.width * 0.36, 440.0), size.height - pad.top - pad.bottom - 330).clamp(160.0, 440.0);
-    final side = math.max(cover, 300.0);
+    final availH = size.height - pad.top - pad.bottom;
+    final short = availH < 520;
     final pane = nowPlaying.pane == NpPane.cover ? NpPane.lyrics : nowPlaying.pane;
+    final accent = Theme.of(context).extension<MgPalette>()!.accent;
+
+    if (short) {
+      // Phone in landscape: place the close button at the top-left instead of
+      // spending a 52dp header bar + 36dp foot inset, so cover, title, progress
+      // and transport controls all fit comfortably within ~360-420dp height.
+      final side = (size.width * 0.34).clamp(248.0, 316.0);
+      return Padding(
+        padding: EdgeInsets.fromLTRB(
+          math.max(8.0, pad.left + 4),
+          pad.top + 6,
+          math.max(24.0, pad.right + 20),
+          math.max(10.0, pad.bottom + 6),
+        ),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Align(
+            alignment: Alignment.topLeft,
+            child: _Rise(
+              t: t,
+              n: 0,
+              child: MgIconButton(MgIcons.down, size: 22, minTouch: 40, color: white.withValues(alpha: 0.7), tooltip: svc.s['close'], onTap: nowPlaying.close),
+            ),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: side,
+            child: LayoutBuilder(builder: (context, lc) {
+              final h = lc.maxHeight;
+              final ts = MediaQuery.textScalerOf(context);
+              final metaH = math.max(40.0, ts.scale(19) * 1.25 + 2 + ts.scale(14) * 1.25);
+              const progH = 22.0 + 18.0;
+              const transH = 45.25;
+              final controlsH = metaH + 6 + progH + 4 + transH;
+              final roomForCover = h - controlsH - 20; // 12 gap + 8 safety margin
+              final inlineCover = roomForCover < 88;
+              final cover = inlineCover ? 48.0 : math.min(side * 0.88, roomForCover).clamp(88.0, 220.0);
+              final col = Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (!inlineCover) ...[
+                    Center(child: _cover(cover, short: true)),
+                    const SizedBox(height: 12),
+                    _Rise(t: t, n: 1, child: _meta(big: false, titleSize: 19, minTouch: 40)),
+                  ] else
+                    _Rise(
+                      t: t,
+                      n: 1,
+                      child: Row(children: [
+                        _cover(cover, short: true),
+                        const SizedBox(width: 12),
+                        Expanded(child: _meta(big: false, titleSize: 17, minTouch: 40)),
+                      ]),
+                    ),
+                  const SizedBox(height: 6),
+                  _Rise(t: t, n: 2, child: ProgressBlock(track: track, scrubHeight: 22)),
+                  const SizedBox(height: 4),
+                  _Rise(t: t, n: 3, child: Transport(size: 25, minTouch: 40, color: white, dim: white.withValues(alpha: 0.45), on: accent, spread: true)),
+                ],
+              );
+              if (h < controlsH + 56) {
+                return Center(child: SingleChildScrollView(child: col));
+              }
+              return Center(child: col);
+            }),
+          ),
+          const SizedBox(width: 36),
+          Expanded(
+            child: _Rise(
+              t: t,
+              n: 2,
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Padding(padding: const EdgeInsets.only(top: 2), child: _paneTabs(allowCover: false)),
+                const SizedBox(height: 8),
+                Expanded(
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 280),
+                    switchInCurve: MgMotion.ease,
+                    child: _pane(pane, compact: true, insetLeft: false),
+                  ),
+                ),
+              ]),
+            ),
+          ),
+        ]),
+      );
+    }
+
+    final padX = math.max(56.0, (size.width - 1280) / 2) + math.max(pad.left, pad.right);
+    final estCover = math.min(math.min(size.width * 0.36, 440.0), availH - 304).clamp(160.0, 440.0);
+    final side = math.max(estCover, 300.0);
     return Padding(
       padding: EdgeInsets.only(top: pad.top, bottom: pad.bottom),
       child: Column(children: [
@@ -495,15 +591,20 @@ class _NowPlayingView extends StatelessWidget {
             child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               SizedBox(
                 width: side,
-                child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  _cover(cover),
-                  const SizedBox(height: 32),
-                  _Rise(t: t, n: 1, child: _meta(big: true)),
-                  const SizedBox(height: 14),
-                  _Rise(t: t, n: 2, child: ProgressBlock(track: track)),
-                  const SizedBox(height: 10),
-                  _Rise(t: t, n: 3, child: Center(child: Transport(size: 28, color: white, dim: white.withValues(alpha: 0.45), on: Theme.of(context).extension<MgPalette>()!.accent))),
-                ]),
+                child: LayoutBuilder(builder: (context, lc) {
+                  final ts = MediaQuery.textScalerOf(context);
+                  final metaH = math.max(44.0, ts.scale(22) * 1.25 + 4 + ts.scale(15) * 1.25);
+                  final cover = math.min(estCover, lc.maxHeight - (32 + metaH + 14 + 46 + 10 + 51 + 8)).clamp(120.0, 440.0);
+                  return Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Center(child: _cover(cover)),
+                    const SizedBox(height: 32),
+                    _Rise(t: t, n: 1, child: _meta(big: true)),
+                    const SizedBox(height: 14),
+                    _Rise(t: t, n: 2, child: ProgressBlock(track: track)),
+                    const SizedBox(height: 10),
+                    _Rise(t: t, n: 3, child: Center(child: Transport(size: 28, color: white, dim: white.withValues(alpha: 0.45), on: accent))),
+                  ]);
+                }),
               ),
               const SizedBox(width: 64),
               Expanded(

@@ -228,7 +228,7 @@ class TextAction extends StatelessWidget {
       pressedColor: p.press,
       borderRadius: BorderRadius.circular(999),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      child: Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: accent ? p.accent : p.muted)),
+      child: Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: accent ? p.accent : p.muted)),
     );
   }
 }

@@ -11,15 +11,17 @@ import 'package:mygo_mobile/ui/ui.dart';
 /// Play/pause, the glyph swapping on its spring; a spinner while the
 /// stream loads.
 class PlayButton extends StatelessWidget {
-  const PlayButton({super.key, this.size = 24, this.color, this.filled = false});
+  const PlayButton({super.key, this.size = 24, this.color, this.filled = false, this.padding});
   final double size;
   final Color? color;
   final bool filled;
+  final double? padding;
 
   @override
   Widget build(BuildContext context) {
     final p = svc.player;
     final c = color ?? context.mg.text;
+    final pad = padding ?? (filled ? 28.0 : 16.0);
     return ValueListenableBuilder<bool>(
       valueListenable: p.loading,
       builder: (context, loading, _) => ValueListenableBuilder<bool>(
@@ -33,7 +35,7 @@ class PlayButton extends StatelessWidget {
             color: filled ? c : Colors.transparent,
             pressedColor: filled ? c.withValues(alpha: 0.85) : const Color.fromRGBO(128, 128, 128, 0.14),
             semanticLabel: svc.s['playPause'],
-            child: SizedBox.square(dimension: size + (filled ? 28 : 16), child: Center(child: glyph)),
+            child: SizedBox.square(dimension: size + pad, child: Center(child: glyph)),
           );
         },
       ),
@@ -44,8 +46,8 @@ class PlayButton extends StatelessWidget {
 /// Shuffle, previous, play, next, repeat, at [size] (MyGo: shuffle 0.62,
 /// skip 0.85, play 1.25 of it), [on] marking shuffle and repeat when set.
 class Transport extends StatelessWidget {
-  const Transport({super.key, this.size = 28, this.color, this.dim, this.on, this.spread = false});
-  final double size;
+  const Transport({super.key, this.size = 28, this.color, this.dim, this.on, this.spread = false, this.minTouch = 44});
+  final double size, minTouch;
   final Color? color, dim, on;
   final bool spread;
 
@@ -58,14 +60,14 @@ class Transport extends StatelessWidget {
     final children = [
       ValueListenableBuilder<bool>(
         valueListenable: p.shuffle,
-        builder: (_, s, _) => MgIconButton(MgIcons.shuffle, size: size * 0.62, color: s ? o : d, tooltip: svc.s['shuffle'], onTap: p.toggleShuffle),
+        builder: (_, s, _) => MgIconButton(MgIcons.shuffle, size: size * 0.62, minTouch: minTouch, color: s ? o : d, tooltip: svc.s['shuffle'], onTap: p.toggleShuffle),
       ),
-      MgIconButton(MgIcons.prev, size: size * 0.85, color: c, tooltip: svc.s['previous'], onTap: p.skipToPrevious),
-      PlayButton(size: size * 1.25, color: c),
-      MgIconButton(MgIcons.next, size: size * 0.85, color: c, tooltip: svc.s['next'], onTap: p.skipToNext),
+      MgIconButton(MgIcons.prev, size: size * 0.85, minTouch: minTouch, color: c, tooltip: svc.s['previous'], onTap: p.skipToPrevious),
+      PlayButton(size: size * 1.25, color: c, padding: minTouch < 44 ? 14 : null),
+      MgIconButton(MgIcons.next, size: size * 0.85, minTouch: minTouch, color: c, tooltip: svc.s['next'], onTap: p.skipToNext),
       ValueListenableBuilder<Repeat>(
         valueListenable: p.repeat,
-        builder: (_, r, _) => MgIconButton(r == Repeat.one ? MgIcons.repeat1 : MgIcons.repeat, size: size * 0.62, color: r == Repeat.off ? d : o, tooltip: svc.s['repeat'], onTap: p.cycleRepeat),
+        builder: (_, r, _) => MgIconButton(r == Repeat.one ? MgIcons.repeat1 : MgIcons.repeat, size: size * 0.62, minTouch: minTouch, color: r == Repeat.off ? d : o, tooltip: svc.s['repeat'], onTap: p.cycleRepeat),
       ),
     ];
     return Row(
@@ -78,9 +80,9 @@ class Transport extends StatelessWidget {
 
 /// The heart of a song, filled in the accent when liked.
 class LikeButton extends StatelessWidget {
-  const LikeButton({super.key, required this.track, this.size = 22, this.color});
+  const LikeButton({super.key, required this.track, this.size = 22, this.color, this.minTouch = 44});
   final Track track;
-  final double size;
+  final double size, minTouch;
   final Color? color;
 
   @override
@@ -93,6 +95,7 @@ class LikeButton extends StatelessWidget {
         return MgIconButton(
           on ? MgIcons.heartFill : MgIcons.heart,
           size: size,
+          minTouch: minTouch,
           color: on ? context.mg.accent : (color ?? context.mg.muted),
           tooltip: on ? svc.s['unlike'] : svc.s['like'],
           onTap: () async {
@@ -109,13 +112,13 @@ class LikeButton extends StatelessWidget {
 }
 
 class MoreButton extends StatelessWidget {
-  const MoreButton({super.key, required this.track, this.size = 22, this.color});
+  const MoreButton({super.key, required this.track, this.size = 22, this.color, this.minTouch = 44});
   final Track track;
-  final double size;
+  final double size, minTouch;
   final Color? color;
 
   @override
-  Widget build(BuildContext context) => MgIconButton(MgIcons.more, size: size, color: color ?? context.mg.muted, tooltip: svc.s['more'], onTap: () => showTrackMenu(context, track));
+  Widget build(BuildContext context) => MgIconButton(MgIcons.more, size: size, minTouch: minTouch, color: color ?? context.mg.muted, tooltip: svc.s['more'], onTap: () => showTrackMenu(context, track));
 }
 
 /// "Lossless" in gold while a lossless stream plays (qualityBadge).
@@ -145,9 +148,10 @@ Duration trackLength(Track? t) {
 /// The scrubber over the time played, the badge, and the time left
 /// (Now Playing), or played / length either side (the bar).
 class ProgressBlock extends StatefulWidget {
-  const ProgressBlock({super.key, required this.track, this.onDark = true, this.sideTimes = false});
+  const ProgressBlock({super.key, required this.track, this.onDark = true, this.sideTimes = false, this.scrubHeight = 28});
   final Track track;
   final bool onDark, sideTimes;
+  final double scrubHeight;
 
   @override
   State<ProgressBlock> createState() => _ProgressBlockState();
@@ -171,6 +175,7 @@ class _ProgressBlockState extends State<ProgressBlock> {
         final scrub = Scrubber(
           value: pos.inMilliseconds.toDouble(),
           max: len.inMilliseconds.toDouble(),
+          height: widget.scrubHeight,
           track: track,
           fill: fill,
           onDrag: (v) => setState(() => _drag = v),

@@ -57,7 +57,7 @@ class _MeViewState extends State<MeView> {
           child: Column(children: [
             MgIcon(MgIcons.user, size: 40, color: pal.muted),
             const SizedBox(height: 10),
-            Text(p.name, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: pal.text)),
+            Text(p.name, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: pal.text)),
             const SizedBox(height: 4),
             Text(s['signedOutHint'], textAlign: TextAlign.center, style: TextStyle(color: pal.muted, fontSize: 13)),
             const SizedBox(height: 14),

@@ -39,13 +39,13 @@ class PermissionsView extends StatelessWidget {
         );
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (m.network.isNotEmpty) ...[
-        Text(s['network'], style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: pal.muted)),
+        Text(s['network'], style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: pal.muted)),
         const SizedBox(height: 6),
         for (final h in m.network) host(h, highlight.contains(h) || h == '*'),
       ],
       if (m.process.isNotEmpty) ...[
         const SizedBox(height: 10),
-        Text(s['process'], style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: pal.muted)),
+        Text(s['process'], style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: pal.muted)),
         for (final h in m.process) Text(h, style: TextStyle(fontFamily: 'monospace', fontSize: 13, color: pal.text)),
       ],
     ]);
@@ -234,7 +234,7 @@ class NavigatorInstallPresenter implements InstallPresenter {
         child: Builder(builder: (ctx) {
           final pal = ctx.mg;
           return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(m.name, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: pal.text)),
+            Text(m.name, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: pal.text)),
             const SizedBox(height: 4),
             Text('${m.id} · ${s['version']} ${isUpdate ? '${pending.previous!.version} → ' : ''}${m.version}', style: TextStyle(color: pal.muted, fontSize: 13)),
             if (pending.origin.repo.isNotEmpty) Text('github.com/${pending.origin.repo}', style: TextStyle(color: pal.muted, fontSize: 12.5)),

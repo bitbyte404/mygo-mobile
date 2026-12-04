@@ -25,7 +25,7 @@ class SettingsPage extends StatelessWidget {
                   Row(children: [
                     MgIcon(icon, size: 17, color: p.muted),
                     const SizedBox(width: 8),
-                    Text(title, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.muted)),
+                    Text(title, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: p.muted)),
                   ]),
                   const SizedBox(height: 10),
                   ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: control),

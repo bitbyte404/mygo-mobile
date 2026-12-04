@@ -16,9 +16,10 @@ import 'lyrics_controller.dart';
 final lyricsCache = LyricsCache((t) => svc.music.lyrics(t));
 
 class LyricsView extends StatefulWidget {
-  const LyricsView({super.key, required this.track, this.compact = true});
+  const LyricsView({super.key, required this.track, this.compact = true, this.insetLeft});
   final Track track;
   final bool compact;
+  final bool? insetLeft;
 
   @override
   State<LyricsView> createState() => _LyricsViewState();
@@ -127,8 +128,9 @@ class _LyricsViewState extends State<LyricsView> with TickerProviderStateMixin {
         }
         final lines = snap.data ?? const [];
         if (lines.isEmpty) {
-          return Center(child: Text(svc.s['noLyrics'], style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: Colors.white.withValues(alpha: 0.4))));
+          return Center(child: Text(svc.s['noLyrics'], style: TextStyle(fontSize: 24, fontWeight: FontWeight.w600, color: Colors.white.withValues(alpha: 0.4))));
         }
+        final leftPad = (widget.insetLeft ?? widget.compact) ? 12.0 : 0.0;
         return LayoutBuilder(builder: (context, c) {
           return NotificationListener<ScrollStartNotification>(
             onNotification: (n) {
@@ -147,7 +149,7 @@ class _LyricsViewState extends State<LyricsView> with TickerProviderStateMixin {
               blendMode: BlendMode.dstIn,
               child: SingleChildScrollView(
                 controller: _scroll,
-                padding: EdgeInsets.fromLTRB(widget.compact ? 12 : 0, c.maxHeight * 0.3, 8, c.maxHeight * 0.6),
+                padding: EdgeInsets.fromLTRB(leftPad, c.maxHeight * 0.3, 8, c.maxHeight * 0.6),
                 child: Column(
                   key: _contentKey,
                   crossAxisAlignment: CrossAxisAlignment.stretch,

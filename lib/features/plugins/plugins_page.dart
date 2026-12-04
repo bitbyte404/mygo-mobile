@@ -103,7 +103,7 @@ class _PluginTile extends StatelessWidget {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                       decoration: BoxDecoration(color: pal.accent.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(999)),
-                      child: Text(s['inUse'], style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: pal.accent)),
+                      child: Text(s['inUse'], style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: pal.accent)),
                     ),
                   ],
                 ]),

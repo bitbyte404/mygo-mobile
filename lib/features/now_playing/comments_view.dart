@@ -75,7 +75,7 @@ class _CommentsViewState extends State<CommentsView> {
               const SizedBox(width: 12),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(c.author, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: white.withValues(alpha: 0.6))),
+                  Text(c.author, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: white.withValues(alpha: 0.6))),
                   const SizedBox(height: 4),
                   Text(c.text, style: TextStyle(fontSize: 14.5, height: 1.45, color: white)),
                   const SizedBox(height: 6),

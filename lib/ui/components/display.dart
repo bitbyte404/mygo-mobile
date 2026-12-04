@@ -175,7 +175,7 @@ class MgSectionTitle extends StatelessWidget {
             borderRadius: BorderRadius.circular(999),
             padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Text(moreLabel, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.muted)),
+              Text(moreLabel, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: p.muted)),
               MgIcon(MgIcons.forward, size: 14, color: p.muted),
             ]),
           ),
@@ -205,7 +205,7 @@ class MgEmpty extends StatelessWidget {
           child: Center(child: MgIcon(icon, size: 32, color: p.muted)),
         ),
         const SizedBox(height: 18),
-        Text(title, textAlign: TextAlign.center, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: -0.3, color: p.text)),
+        Text(title, textAlign: TextAlign.center, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, letterSpacing: -0.3, color: p.text)),
         if (message.isNotEmpty) ...[
           const SizedBox(height: 10),
           ConstrainedBox(

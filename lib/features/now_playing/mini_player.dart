@@ -134,16 +134,18 @@ class _ThinProgress extends StatelessWidget {
 /// transport over the progress in the middle, lyrics / queue / volume at the
 /// end.
 class PlayerBar extends StatelessWidget {
-  const PlayerBar({super.key});
+  const PlayerBar({super.key, this.height = MgSize.playerBarHeight});
+  final double height;
 
   @override
   Widget build(BuildContext context) {
     final p = context.mg;
+    final coverSize = height < 80 ? 42.0 : 48.0;
     return ValueListenableBuilder<Track?>(
       valueListenable: svc.player.current,
       builder: (context, t, _) {
         return SizedBox(
-          height: MgSize.playerBarHeight,
+          height: height,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
             child: LayoutBuilder(builder: (context, c) {
@@ -152,7 +154,7 @@ class PlayerBar extends StatelessWidget {
                 Expanded(
                   child: t == null
                       ? Row(children: [
-                          Container(width: 48, height: 48, decoration: BoxDecoration(color: p.hover, borderRadius: BorderRadius.circular(8)), child: Center(child: MgIcon(MgIcons.note, size: 18, color: p.faint))),
+                          Container(width: coverSize, height: coverSize, decoration: BoxDecoration(color: p.hover, borderRadius: BorderRadius.circular(8)), child: Center(child: MgIcon(MgIcons.note, size: 18, color: p.faint))),
                           const SizedBox(width: 12),
                           Flexible(child: Text(svc.s['notPlaying'], style: TextStyle(fontSize: 13, color: p.muted))),
                         ])
@@ -160,7 +162,7 @@ class PlayerBar extends StatelessWidget {
                           behavior: HitTestBehavior.opaque,
                           onTap: () => nowPlaying.open(),
                           child: Row(children: [
-                            KeyedSubtree(key: nowPlaying.fromBarKey, child: _FromCover(track: t, size: 48)),
+                            KeyedSubtree(key: nowPlaying.fromBarKey, child: _FromCover(track: t, size: coverSize)),
                             const SizedBox(width: 12),
                             Flexible(
                               child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [

@@ -56,7 +56,7 @@ class MgSegmented<T> extends StatelessWidget {
                   behavior: HitTestBehavior.opaque,
                   onTap: () => onChanged(values[k]),
                   child: Center(
-                    child: Text(labels[k], maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: p.text, fontWeight: k == i ? FontWeight.w600 : FontWeight.w400)),
+                    child: Text(labels[k], maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: p.text, fontWeight: k == i ? FontWeight.w500 : FontWeight.w400)),
                   ),
                 ),
               ),

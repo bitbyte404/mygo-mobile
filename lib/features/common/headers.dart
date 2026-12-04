@@ -33,8 +33,8 @@ class PageHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.mg;
     final compact = isCompact(context);
-    final w = MediaQuery.sizeOf(context).width;
-    final size = compact ? math.min(w * 0.5, 200.0) : MgSize.headerCover;
+    final sz = MediaQuery.sizeOf(context);
+    final size = compact ? math.min(sz.width * 0.5, 200.0) : (sz.height < 500 ? 152.0 : MgSize.headerCover);
     Widget art = cover ?? CoverArt(imageUrl, size: size, radius: MgRadius.header, round: round, icon: icon);
     if (heroTag != null) art = Hero(tag: heroTag!, child: art);
     art = Container(

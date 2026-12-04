@@ -30,7 +30,7 @@ class SettingFieldView extends StatelessWidget {
       SettingType.boolean => _BooleanSetting(field: field, controller: controller, label: label),
       SettingType.select => _SelectSetting(field: field, controller: controller, label: label, translate: translate, strings: strings),
     };
-    final title = Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: pal.text));
+    final title = Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: pal.text));
     return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
       if (field.type == SettingType.boolean)
         Row(children: [Expanded(child: title), control])
