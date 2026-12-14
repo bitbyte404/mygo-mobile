@@ -1,0 +1,72 @@
+# Unsigned iOS build: push to the ios-build branch (or run it by hand) ->
+# MyGo-<version>-unsigned.ipa as a workflow artifact. No tags, no Release.
+# Sign/install it yourself (AltStore, Sideloadly, TrollStore, ...).
+name: ios
+
+on:
+  push:
+    branches: [ios-build]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: "3.47.9"
+
+jobs:
+  ipa:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - id: v
+        name: Version
+        run: |
+          ver=$(grep -m1 '^version:' pubspec.yaml | sed 's/version:[[:space:]]*//; s/+.*//')
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          echo "pubspec version $ver, commit $GITHUB_SHA"
+      - run: flutter config --no-analytics
+      - run: flutter pub get
+      - name: Build (no codesign)
+        run: flutter build ios --release --no-codesign
+      - name: Check libmygojs symbols are in Runner
+        run: |
+          set -e
+          bin=build/ios/iphoneos/Runner.app/Runner
+          file "$bin"
+          missing=0
+          for s in mg_new mg_free mg_free_string mg_set_deadline mg_eval_script mg_eval_module \
+                   mg_run_jobs mg_call_global mg_export_names mg_memory_used; do
+            if nm -gU "$bin" | grep -q " _$s\$"; then echo "ok   $s"; else echo "MISSING $s"; missing=1; fi
+          done
+          echo "--- exported (dyld_info) ---"
+          (xcrun dyld_info -exports "$bin" 2>/dev/null || true) | grep '_mg_' || true
+          [ $missing = 0 ] || { echo "::error::mg_* symbols missing from Runner"; exit 1; }
+      - name: Package ipa
+        run: |
+          set -e
+          mkdir -p dist/Payload
+          cp -R build/ios/iphoneos/Runner.app dist/Payload/
+          ipa="MyGo-${{ steps.v.outputs.version }}-unsigned.ipa"
+          (cd dist && zip -qry "$ipa" Payload && rm -rf Payload && shasum -a 256 "$ipa" > SHA256SUMS.txt)
+          /usr/libexec/PlistBuddy -c 'Print' build/ios/iphoneos/Runner.app/Info.plist | head -80
+          ls -l dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-ipa
+          path: dist/*
+          if-no-files-found: error
