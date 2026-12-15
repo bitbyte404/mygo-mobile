@@ -9,6 +9,7 @@ import 'package:mygo_mobile/core/plugin/manifest.dart';
 import 'package:mygo_mobile/core/plugin/media_request.dart';
 import 'package:mygo_mobile/core/runtime/plugin_runtime.dart';
 import 'package:mygo_mobile/core/storage/store.dart';
+import 'package:mygo_mobile/data/relay/relay_settings.dart';
 
 import 'installer.dart';
 import 'plugin_icon.dart';
@@ -39,6 +40,10 @@ class InstalledPlugin {
   PluginConnection? worker;
   String? error;
   String? latestVersion;
+
+  /// Whether the listener let it start programs (the desktop's Grant), for a
+  /// plugin whose plugin.json has the process permission.
+  bool granted = false;
 
   /// Set when the plugin answered that it needs setting up (a setup error),
   /// until a setting is saved; [setupReason] is what it said, if anything.
@@ -105,6 +110,7 @@ class PluginManager extends ChangeNotifier {
     required this.runtime,
     GitHubEndpoints? github,
     this.registrar,
+    this.relay,
   })  : _language = language, // ignore: prefer_initializing_formals
         _github = github; // ignore: prefer_initializing_formals
 
@@ -117,8 +123,15 @@ class PluginManager extends ChangeNotifier {
   final String prelude;
   final String platform, arch;
   final PluginRegistrar? registrar;
+
+  /// The relay plugins' programs run on (host.spawn), if any: the web app's
+  /// own, or the one a phone is paired with.
+  final RelaySettings? relay;
   final GitHubEndpoints? _github;
   String _language;
+
+  /// The listener's language ('zh-CN' or 'en').
+  String get language => _language;
 
   static const pluginsDir = 'plugins';
   static const dataRoot = 'plugin-data';
@@ -172,6 +185,17 @@ class PluginManager extends ChangeNotifier {
         debugPrint('plugin registrar: $e');
       }
     }
+    final r = relay;
+    if (r != null && r.web == null && r.paired) {
+      final withPrograms = [for (final p in loaded) if (p.manifest.process.isNotEmpty && p.granted) p];
+      if (withPrograms.isNotEmpty) {
+        try {
+          await r.client!.sync(withPrograms).timeout(const Duration(seconds: 20));
+        } catch (e) {
+          debugPrint('relay: ${e.runtimeType}');
+        }
+      }
+    }
     await Future.wait(loaded.map(_startWorker));
     plugins.sort((a, b) => a.name.compareTo(b.name));
     notifyListeners();
@@ -195,6 +219,7 @@ class PluginManager extends ChangeNotifier {
       return null;
     }
     final p = InstalledPlugin(dir, m, await Origin.read(store, dir), await _readLocales(dir))..onChanged = notifyListeners;
+    if (m.process.isNotEmpty) p.granted = await store.readJson('$dataRoot/${m.id}/granted.json') == true;
     _icons.remove(m.id);
     plugins.removeWhere((x) => x.id == m.id);
     plugins.add(p);
@@ -213,6 +238,8 @@ class PluginManager extends ChangeNotifier {
         platform: platform,
         arch: arch,
         prelude: prelude,
+        granted: p.granted,
+        exec: p.manifest.process.isEmpty ? null : relay?.execSpec,
       ));
       p.worker = w;
       p.manifest = w.manifest;
@@ -223,6 +250,48 @@ class PluginManager extends ChangeNotifier {
       p.error = '$e';
       debugPrint('plugin ${p.id}: $e');
     }
+  }
+
+  /// Whether [p]'s programs run on the relay: it has the process
+  /// permission, the listener allowed it, and there is a relay. Then its
+  /// fetches and its audio go through the relay as well.
+  bool runsOnRelay(InstalledPlugin p) => p.granted && p.manifest.process.isNotEmpty && relay?.execSpec != null;
+
+  /// Lets [p] start programs, or stops it from doing so, and starts it over
+  /// for it, as the desktop does.
+  Future<void> setGranted(InstalledPlugin p, bool on) async {
+    p.granted = on;
+    await store.writeJson('$dataRoot/${p.id}/granted.json', on);
+    if (on) await _registerForPrograms(p.manifest, p.origin);
+    p.needsSetup = false;
+    p.setupReason = '';
+    await _startWorker(p);
+    notifyListeners();
+  }
+
+  /// A phone's relay reads the plugin.json of each plugin whose programs it
+  /// runs (its allowlist); the web app's relay has every plugin already.
+  Future<void> _registerForPrograms(Manifest m, Origin? origin) async {
+    final r = relay;
+    if (r == null || r.web != null || m.process.isEmpty) return;
+    final c = r.client;
+    if (c == null) return;
+    try {
+      await c.register(m, origin ?? Origin(kind: 'zip'));
+    } catch (e) {
+      debugPrint('relay: registering ${m.id}: $e');
+    }
+  }
+
+  /// After pairing with a relay (or forgetting it): plugins with programs
+  /// start over with it.
+  Future<void> relayChanged() async {
+    for (final p in [...plugins]) {
+      if (p.manifest.process.isEmpty) continue;
+      await _registerForPrograms(p.manifest, p.origin);
+      await _startWorker(p);
+    }
+    notifyListeners();
   }
 
   void _onEvent(InstalledPlugin p, WorkerEvent e) {
@@ -252,6 +321,9 @@ class PluginManager extends ChangeNotifier {
   Future<void> commit(PendingInstall pending, {void Function(String step)? onStep}) async {
     onStep?.call('register');
     await registrar?.register(pending.manifest, pending.origin);
+    if (pending.manifest.process.isNotEmpty && (byId(pending.manifest.id)?.granted ?? false)) {
+      await _registerForPrograms(pending.manifest, pending.origin);
+    }
     final old = byId(pending.manifest.id);
     old?.worker?.close();
     onStep?.call('write');
@@ -296,6 +368,10 @@ class PluginManager extends ChangeNotifier {
   Future<void> remove(InstalledPlugin p) async {
     _icons.remove(p.id);
     p.worker?.close();
+    final r = relay;
+    if (r != null && r.web == null && r.paired && p.manifest.process.isNotEmpty) {
+      r.client!.unregister(p.id).catchError((Object e) => debugPrint('relay: ${e.runtimeType}'));
+    }
     await store.delete(p.dir);
     await store.delete('$dataRoot/${p.id}');
     plugins.remove(p);

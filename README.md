@@ -63,8 +63,16 @@ Check downloads against `SHA256SUMS.txt` in the same Release.
   installed from GitHub shows its owner's avatar, and one from a zip the first letter of its name.
 - **Plugin API matches desktop 0.1.27**: plugins with a `minAppVersion` up to 0.1.27 install. Covers
   take a `{size}` placeholder, and a plugin can send request headers with covers and audio (dropped
-  when a redirect leaves for another host). Desktop-only parts (coding agents over MCP, programs
-  started with `host.spawn`) aren't available.
+  when a redirect leaves for another host). Programs a plugin starts with `host.spawn` run on a
+  paired relay (below); coding agents over MCP stay desktop-only.
+- **Plugins that need desktop programs.** Some plugins start programs on the computer, such as
+  YouTube Music, which needs `ffmpeg` and `yt-dlp` (`permissions.process` in `plugin.json`). A
+  phone or a browser can't run programs, so on the Community tab such plugins come after the ones
+  that work everywhere and carry a **Needs desktop programs** label, and the install review says
+  which features may not work (often playback). With a relay that has those programs, the label
+  reads **Runs via relay** and the plugin works: turn on **Allow programs** on its card (the
+  desktop's own switch, with its warning), and its programs run on the relay, with the plugin's
+  requests and audio going through the relay too, so they all come from one place.
 - **Plugin settings** by their `plugin.json` type: text, password (masked), switch and select. Switches
   and selects save as they change; text and passwords save with Save.
 - **Browse** — the plugin's home (under a greeting), pages, albums, artists, playlists, "see all" pages, stations.
@@ -104,6 +112,27 @@ android/app/src/main/jniLibs/<abi>/libmygojs.so   prebuilt by native/build.sh an
 ```
 
 Plugin answers use the desktop app's JSON shapes (`internal/music/music.go`); times are milliseconds.
+
+## Relay for desktop programs
+
+The web version's server (the relay, below) can run the programs plugins need: its Docker image
+includes `ffmpeg`, `ffprobe` and `yt-dlp` (kept up to date by the relay), for amd64 and arm64. It
+runs a program only for a plugin that declares it in its `plugin.json`, with the plugin's
+arguments passed as they are (no shell), a time limit and a cap on output.
+
+**Pairing the phone app** (Android, iOS):
+
+1. Open the web app, go to **Settings → Pair the phone app** and choose **Make a pairing code**.
+2. Scan the QR code with the phone's camera (or open the link on the phone): MyGo 音乐 opens and
+   asks to pair. Or, in the phone app's **Settings → Relay**, paste the link, or type the relay's
+   address and the device token, and choose **Test connection**.
+3. On the plugin's card, turn on **Allow programs**.
+
+The phone keeps the device token in the system's secure storage. Each pairing code is a new device
+token made from the server's `RELAY_TOKEN`, which never leaves the server; changing `RELAY_TOKEN`
+unpairs every device. In the web app itself nothing needs pairing: its own server is the relay.
+A program started for a plugin can do whatever that program can inside the relay's container, so
+only allow plugins you trust, as on the desktop.
 
 ## Web
 
@@ -163,6 +192,10 @@ native/build.sh host
 MYGOJS_LIB=native/build/host/libmygojs.so flutter test test/kugou_live_test.dart
 MYGOJS_LIB=native/build/host/libmygojs.so flutter test test/stack_stress_test.dart   # 4 plugin isolates, 480 calls
 MYGOJS_LIB=native/build/host/libmygojs.so flutter test test/community_live_test.dart # GitHub's plugin list, installs kugou-lite from it
+(cd relay && go test ./... && go build -o /tmp/mygo-relay .)
+MYGOJS_LIB=native/build/host/libmygojs.so MYGO_RELAY_BIN=/tmp/mygo-relay flutter test test/relay_exec_test.dart  # host.spawn through a local relay
+MYGOJS_LIB=native/build/host/libmygojs.so MYGO_RELAY_BIN=/tmp/mygo-relay EXEC_BIN=<folder with yt-dlp, ffmpeg> \
+  YT_PLUGIN_DIR=<checkout of mygo-music-youtube-music> flutter test test/youtube_exec_live_test.dart       # YouTube Music through relay programs
 ```
 
 Behind a proxy, give the plugin traffic an unauthenticated proxy with `MYGO_HTTP_PROXY=host:port`
@@ -184,7 +217,11 @@ release build and signing). Not yet verified on a real device:
 - background play, notification and lock-screen controls,
 - QR-code sign-in flow in the UI,
 - installing a plugin from a zip via the file picker,
-- the `mygo-music://install-plugin` deep link,
+- the `mygo-music://install-plugin` and `mygo-music://relay` deep links (and scanning the pairing
+  code with the camera),
+- YouTube Music end to end through a relay (the relay's programs, and audio from ffmpeg played
+  through the relay's `/stream`, were verified headlessly; a full YouTube search-to-playback run
+  still needs a network YouTube serves),
 - touch feel: the mini player drag, pull-to-close, lyrics scrolling and frame rate on real hardware,
 - edge-to-edge on a device (status/navigation bar colors, 3-button navigation, cutouts) and the
   Android back gesture.

@@ -3,6 +3,8 @@ import 'package:mygo_mobile/app/services.dart';
 import 'package:mygo_mobile/core/plugin/plugin_api.dart';
 import 'package:mygo_mobile/ui/ui.dart';
 
+import 'relay_section.dart';
+
 /// The app's settings, as segmented controls (ui_kit.go segmented).
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key, this.back});
@@ -14,7 +16,7 @@ class SettingsPage extends StatelessWidget {
       title: svc.s['settings'],
       back: back,
       child: ListenableBuilder(
-        listenable: svc.app,
+        listenable: Listenable.merge([svc.app, svc.relaySettings]),
         builder: (context, _) {
           final s = svc.s;
           final app = svc.app;
@@ -66,6 +68,9 @@ class SettingsPage extends StatelessWidget {
                 onChanged: app.setTheme,
               ),
             ),
+            // Where plugins' programs run: the phone's paired relay, or (web)
+            // pairing the phone app with this server.
+            group(MgIcons.laptop, svc.relay == null ? s['relaySection'] : s['pairPhone'], svc.relay == null ? const RelaySection() : const PairPhoneSection()),
             group(
               MgIcons.info,
               s['about'],

@@ -58,7 +58,13 @@ Flutter + dart:ffi。
   显示名称的首字母。
 - **插件 API 与桌面版 0.1.27 对齐**：要求 `minAppVersion` 不高于 0.1.27 的插件都能安装。
   封面支持 `{size}` 尺寸占位，插件可为封面和音频请求附带请求头（跳转到其他主机时不再带上）。
-  桌面版独有的功能（通过 MCP 让编程助手控制、`host.spawn` 启动程序）不可用。
+  插件用 `host.spawn` 启动的程序在已配对的中继上运行（见下文）；通过 MCP 让编程助手控制仍仅限桌面版。
+- **需要电脑程序的插件**：有些插件要在电脑上启动程序，例如 YouTube Music 需要 `ffmpeg` 和
+  `yt-dlp`（`plugin.json` 的 `permissions.process`）。手机和浏览器运行不了程序，所以在「社区」里
+  这类插件排在到处都能用的插件之后，并带有 **需要电脑程序** 标签；安装审查会说明哪些功能可能
+  无法使用（常见的是播放）。配对了装有这些程序的中继后，标签变为 **通过中继运行**，插件即可使用：
+  在它的卡片上打开 **允许启动程序**（与桌面版同一个开关和提示），它的程序就会在中继上运行；
+  为了和程序在同一处，插件的网络请求和音频也会经由中继。
 - **插件设置**：按 `plugin.json` 中的类型显示文本框、密码框（遮挡输入）、开关和下拉选择；
   开关和下拉选择即改即存，文本和密码点「保存」后写入。
 - **浏览**——插件的首页（问候语下方）、页面、专辑、歌手、歌单、“查看全部”页面、电台。
@@ -98,6 +104,24 @@ android/app/src/main/jniLibs/<abi>/libmygojs.so   prebuilt by native/build.sh an
 ```
 
 插件的返回数据沿用桌面应用的 JSON 结构（`internal/music/music.go`）；时间单位为毫秒。
+
+## 用中继运行电脑程序
+
+网页版的服务器（中继，见下文）可以运行插件需要的程序：它的 Docker 镜像内置 `ffmpeg`、`ffprobe`
+和 `yt-dlp`（由中继自动保持最新），支持 amd64 和 arm64。只有插件在 `plugin.json` 里声明过的程序才会
+运行，插件给的参数原样传给程序（不经过 shell），并有运行时长和输出大小的限制。
+
+**配对手机 App**（Android、iOS）：
+
+1. 打开网页版，进入 **设置 → 配对手机 App**，点 **生成配对码**。
+2. 用手机相机扫二维码（或在手机上打开链接），MyGo 音乐会打开并询问是否配对。也可以在手机 App 的
+   **设置 → 中继** 里粘贴链接，或填写中继地址和设备令牌，再点 **测试连接**。
+3. 在插件卡片上打开 **允许启动程序**。
+
+手机把设备令牌保存在系统的安全存储里。每个配对码都是由服务器的 `RELAY_TOKEN` 生成的新设备令牌，
+`RELAY_TOKEN` 本身不会离开服务器；更换 `RELAY_TOKEN` 会让所有已配对的设备失效。网页版本身不需要配对：
+它自己的服务器就是中继。为插件启动的程序能在中继的容器里做这个程序能做的任何事，所以和桌面版一样，
+只允许你信任的插件。
 
 ## 网页版
 
@@ -157,6 +181,10 @@ native/build.sh host
 MYGOJS_LIB=native/build/host/libmygojs.so flutter test test/kugou_live_test.dart
 MYGOJS_LIB=native/build/host/libmygojs.so flutter test test/stack_stress_test.dart   # 4 个插件 isolate，480 次调用
 MYGOJS_LIB=native/build/host/libmygojs.so flutter test test/community_live_test.dart # GitHub 插件列表，并从中安装 kugou-lite
+(cd relay && go test ./... && go build -o /tmp/mygo-relay .)
+MYGOJS_LIB=native/build/host/libmygojs.so MYGO_RELAY_BIN=/tmp/mygo-relay flutter test test/relay_exec_test.dart  # 通过本地中继运行 host.spawn
+MYGOJS_LIB=native/build/host/libmygojs.so MYGO_RELAY_BIN=/tmp/mygo-relay EXEC_BIN=<含 yt-dlp、ffmpeg 的目录> \
+  YT_PLUGIN_DIR=<mygo-music-youtube-music 的检出> flutter test test/youtube_exec_live_test.dart       # 通过中继程序运行 YouTube Music
 ```
 
 在代理环境下，用 `MYGO_HTTP_PROXY=host:port` 为插件流量指定一个无需认证的代理，并用 `NO_PROXY=127.0.0.1,localhost` 让测试运行器自身的
@@ -177,7 +205,9 @@ release 构建与签名）。尚未在真机上验证：
 - 后台播放、通知栏和锁屏控制，
 - 界面中的扫码登录流程，
 - 通过文件选择器从 zip 安装插件，
-- `mygo-music://install-plugin` 深层链接，
+- `mygo-music://install-plugin` 和 `mygo-music://relay` 深层链接（以及用相机扫配对码），
+- 经由中继端到端使用 YouTube Music（中继上的程序，以及 ffmpeg 输出、经中继 `/stream` 播放的音频
+  已在无界面环境下验证；从搜索到播放的完整 YouTube 流程还需在 YouTube 正常服务的网络中验证），
 - 触控手感：迷你播放器拖动、下拉关闭、歌词滚动以及真实硬件上的帧率，
 - 真机上的 edge-to-edge 效果（状态栏/导航栏颜色、三键导航、刘海/挖孔）以及
   Android 返回手势。

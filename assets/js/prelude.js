@@ -745,7 +745,25 @@
     signInPrompt: (prompt) => { send("signInPrompt", prompt || {}); },
     waitForRedirect: (opts) => asyncOp("waitForRedirect", { opts: opts || {} }).then((r) => r.value),
     webSignIn: (opts) => asyncOp("webSignIn", { opts: opts || {} }).then((r) => r.value),
-    spawn: () => { throw new Error("host.spawn isn't available on mobile: a phone can't start programs"); },
+    // A program, as the desktop's host.spawn starts one: here it runs on the
+    // relay this app is paired with (relay/exec.go), the phone being unable
+    // to. Same object: pid, write, closeStdin, kill, errorOutput (sync),
+    // readLine and wait (promises).
+    spawn: (command, args) => {
+      const list = args === undefined || args === null ? [] : Array.from(args, (a) => String(a));
+      const { id } = send("spawn", { command: String(command), args: list });
+      const proc = {
+        errorOutput: () => send("spawn.err", { proc: id }) ?? "",
+        write: (data) => { send("spawn.write", { proc: id, data: String(data) }); },
+        closeStdin: () => { send("spawn.closeStdin", { proc: id }); },
+        kill: () => { send("spawn.kill", { proc: id }); },
+        readLine: () => asyncOp("spawn.readLine", { proc: id }).then((r) => (r.value === undefined ? null : r.value)),
+        wait: () => asyncOp("spawn.wait", { proc: id }).then((r) => r.value),
+      };
+      // Known once the relay started it.
+      Object.defineProperty(proc, "pid", { get: () => send("spawn.pid", { proc: id }) ?? 0, enumerable: true });
+      return proc;
+    },
   };
   Object.freeze(host.storage);
   Object.freeze(host.crypto);

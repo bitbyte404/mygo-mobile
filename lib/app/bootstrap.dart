@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:mygo_mobile/data/player/player.dart';
 import 'package:mygo_mobile/data/plugins/plugin_manager.dart';
 import 'package:mygo_mobile/data/relay/relay_client.dart';
+import 'package:mygo_mobile/data/relay/relay_settings.dart';
 import 'package:mygo_mobile/data/settings/app_state.dart';
 import 'package:mygo_mobile/ui/ui.dart';
 
@@ -24,6 +25,10 @@ Future<Services> bootstrap({Future<void> Function(RelayClient relay)? relayGate}
   final app = AppState(bits.store);
   await app.load(deviceLanguage: PlatformDispatcher.instance.locale.toLanguageTag());
   final prelude = await rootBundle.loadString('assets/js/prelude.js');
+  // Where plugins' programs run: the web app's own relay, or the one a phone
+  // is paired with (its last known programs, read again once the app is up).
+  final relaySettings = relay != null ? RelaySettings.web(relay) : RelaySettings(store: bits.store, secrets: const SystemSecretStore());
+  await relaySettings.load();
 
   final player = await AudioService.init(
     builder: () => Player(),
@@ -44,6 +49,7 @@ Future<Services> bootstrap({Future<void> Function(RelayClient relay)? relayGate}
     runtime: bits.runtime,
     github: bits.github,
     registrar: relay,
+    relay: relaySettings,
   );
   if (pageParam('clock') == 'legacy') {
     player.legacyClock = true;
@@ -51,11 +57,17 @@ Future<Services> bootstrap({Future<void> Function(RelayClient relay)? relayGate}
     player.mediaClock = mediaClock;
   }
   exposeClock(() => player.positionNow);
-  final services = Services(app: app, plugins: plugins, player: player, relay: relay)..connectPlayer();
+  final services = Services(app: app, plugins: plugins, player: player, relay: relay, relaySettings: relaySettings)..connectPlayer();
   MgImages.request = (url, px) {
     final r = services.imageRequest(url, px: px);
     return (url: r.url, headers: r.headers.isEmpty ? null : r.headers);
   };
   await plugins.init(activeId: app.activePlugin);
+  if (relay == null && relaySettings.paired) {
+    final before = relaySettings.programs;
+    relaySettings.refresh().then((_) {
+      if (relaySettings.programs.join(',') != before.join(',')) plugins.relayChanged();
+    });
+  }
   return services;
 }

@@ -42,12 +42,12 @@ class _IdleRuntime implements PluginRuntime {
   Future<PluginConnection> start(PluginSpec spec) => throw UnimplementedError();
 }
 
-Future<void> _services(Future<CommunityPage> Function(String q, int page) fetch) async {
+Future<void> _services(Future<CommunityPage> Function(String q, int page) fetch, {Future<List<String>?> Function(CommunityListing)? probe}) async {
   final store = _MemStore();
   final app = AppState(store);
   await app.load(deviceLanguage: 'zh-CN');
   final plugins = PluginManager(store: store, prelude: '', language: 'zh-CN', platform: 'android', arch: 'arm64', runtime: _IdleRuntime());
-  svc = Services(app: app, plugins: plugins, player: Player(), community: CommunityController(fetch: fetch));
+  svc = Services(app: app, plugins: plugins, player: Player(), community: CommunityController(fetch: fetch, probe: probe ?? (_) async => const []));
   final m = Manifest.parse('''{
     "id": "kugou-lite", "name": "Kugou Lite", "version": "1.6.0",
     "permissions": {"network": ["*.kugou.com"]},
@@ -128,5 +128,59 @@ void main() {
     await tester.pump();
     expect(find.text('b'), findsOneWidget);
     await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('the tabs span the page with its margins on both sides (phone); centred and capped on a tablet', (tester) async {
+    for (final width in [390.0, 1000.0]) {
+      tester.view.physicalSize = Size(width, 900);
+      tester.view.devicePixelRatio = 1;
+      await _services((q, page) async => const CommunityPage([], more: false));
+      await tester.pumpWidget(_app());
+      await tester.pump();
+      final tabs = tester.getRect(find.byKey(const ValueKey('plugins-tabs')));
+      final left = tabs.left, right = width - tabs.right;
+      expect((left - right).abs(), lessThan(0.5), reason: 'at $width: left $left, right $right');
+      if (width < 600) {
+        expect(left, lessThan(32), reason: 'the page\'s own margin');
+      } else {
+        expect(tabs.width, lessThanOrEqualTo(420));
+      }
+    }
+    tester.view.reset();
+  });
+
+  testWidgets('plugins that start programs: a label, the grant, and last in Community', (tester) async {
+    tester.view.physicalSize = const Size(400, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await _services(
+      (q, page) async => const CommunityPage([
+        CommunityListing(repo: 'egoist/mygo-music-youtube-music', name: 'youtube-music', owner: 'egoist', stars: 90),
+        CommunityListing(repo: 'someone/mygo-music-radio', name: 'radio', owner: 'someone', stars: 10),
+      ], more: false),
+      probe: (l) async => l.repo.contains('youtube') ? const ['ffmpeg', 'yt-dlp', '/usr/local/bin/ffmpeg'] : const [],
+    );
+    final m = Manifest.parse("""{
+      "id": "youtube-music", "name": "YouTube Music", "version": "0.1.1",
+      "permissions": {"network": ["music.youtube.com"], "process": ["ffmpeg", "yt-dlp", "/opt/homebrew/bin/ffmpeg"]}
+    }""");
+    svc.plugins.plugins.add(InstalledPlugin('plugins/youtube-music', m, Origin(kind: 'github', repo: 'egoist/mygo-music-youtube-music'), const {}));
+    await tester.pumpWidget(_app());
+    await tester.pump();
+    expect(find.byKey(const ValueKey('needs-programs')), findsOneWidget);
+    expect(find.text('要启动的程序：ffmpeg, yt-dlp'), findsOneWidget);
+    expect(find.byKey(const ValueKey('grant-youtube-music')), findsOneWidget);
+    expect(find.text('手机运行不了程序：先在设置里配对一个中继，再允许它。'), findsOneWidget);
+
+    await tester.tap(find.text('社区'));
+    await tester.pump();
+    await tester.pump();
+    // Radio works on a phone, so it comes first though it has fewer stars.
+    final radio = tester.getTopLeft(find.text('radio')).dy;
+    final yt = tester.getTopLeft(find.text('youtube-music')).dy;
+    expect(radio, lessThan(yt));
+    expect(find.text('需要电脑程序'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    expect(tester.takeException(), isNull);
   });
 }

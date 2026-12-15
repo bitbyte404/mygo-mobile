@@ -86,6 +86,8 @@ class WebPluginConnection implements PluginConnection {
       'platform': _spec.platform,
       'arch': _spec.arch,
       'relay': _relay,
+      'granted': _spec.granted,
+      if (_spec.exec != null) 'exec': {'relay': _spec.exec!.relay, 'programs': _spec.exec!.programs},
     });
     final r = await _ready!.future.timeout(const Duration(seconds: 30), onTimeout: () => throw PluginError('', 'the plugin didn\'t start in time'));
     return r;

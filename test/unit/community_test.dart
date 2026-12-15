@@ -124,6 +124,7 @@ void main() {
       var now = DateTime(2026, 12, 15);
       final asked = <String>[];
       final c = CommunityController(
+        probe: (_) async => null,
         clock: () => now,
         fetch: (q, page) async {
           asked.add('$q/$page');
@@ -154,7 +155,7 @@ void main() {
 
     test('an answer for a list asked for before is dropped; an error keeps what came', () async {
       var calls = 0;
-      final c = CommunityController(fetch: (q, page) async {
+      final c = CommunityController(probe: (_) async => null, fetch: (q, page) async {
         calls++;
         if (q == 'slow') {
           await Future<void>.delayed(const Duration(milliseconds: 20));

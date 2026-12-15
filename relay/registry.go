@@ -30,10 +30,14 @@ import (
 )
 
 type Entry struct {
-	ID         string   `json:"id"`
-	Name       string   `json:"name"`
-	Version    string   `json:"version"`
-	Network    []string `json:"network"`
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Version string   `json:"version"`
+	Network []string `json:"network"`
+	// Process is plugin.json's permissions.process: the programs it may
+	// start (host.spawn), "*" for any. The relay runs one only when it is
+	// declared here and is one of the programs the relay has (exec.go).
+	Process    []string `json:"process,omitempty"`
 	Source     string   `json:"source"` // github | manifest
 	Repo       string   `json:"repo,omitempty"`
 	Branch     string   `json:"branch,omitempty"`
@@ -138,7 +142,29 @@ type manifest struct {
 	Version     string `json:"version"`
 	Permissions struct {
 		Network []string `json:"network"`
+		Process programs `json:"process"`
 	} `json:"permissions"`
+}
+
+// programs reads permissions.process as MyGo Music does (internal/plugin
+// plugin.go Programs): a list of programs, or true for any ("*").
+type programs []string
+
+func (ps *programs) UnmarshalJSON(b []byte) error {
+	var all bool
+	if err := json.Unmarshal(b, &all); err == nil {
+		*ps = nil
+		if all {
+			*ps = programs{"*"}
+		}
+		return nil
+	}
+	var names []string
+	if err := json.Unmarshal(b, &names); err != nil {
+		return errors.New("process is a list of programs, or true for any")
+	}
+	*ps = names
+	return nil
 }
 
 var idRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
@@ -165,6 +191,11 @@ func entryFromManifest(b []byte) (Entry, error) {
 		if !seen[h] {
 			seen[h] = true
 			e.Network = append(e.Network, h)
+		}
+	}
+	for _, p := range m.Permissions.Process {
+		if p = strings.TrimSpace(p); p != "" && len(p) <= 512 && !strings.ContainsAny(p, "\x00\r\n") {
+			e.Process = append(e.Process, p)
 		}
 	}
 	return e, nil

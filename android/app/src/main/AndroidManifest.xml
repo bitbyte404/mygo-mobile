@@ -36,6 +36,13 @@
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="mygo-music" android:host="install-plugin"/>
             </intent-filter>
+            <!-- mygo-music://relay?url=...&token=..., the web app's pairing QR code / link -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="mygo-music" android:host="relay"/>
+            </intent-filter>
         </activity>
 
         <service android:name="com.ryanheise.audioservice.AudioService"

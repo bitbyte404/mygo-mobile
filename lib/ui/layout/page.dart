@@ -29,6 +29,22 @@ EdgeInsets pageInsets(BuildContext context, {double? h, double extraBottom = 24}
 }
 
 
+/// A page's tabs (an MgSegmented under its heading): on a phone as wide as
+/// the page's content, so the margins on its left and right are the page's
+/// own; on wider screens no wider than [maxWidth], centred, so it doesn't
+/// stretch across a tablet.
+class MgPageTabs extends StatelessWidget {
+  const MgPageTabs({super.key, required this.child, this.maxWidth = 420});
+  final Widget child;
+  final double maxWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    if (isCompact(context)) return SizedBox(width: double.infinity, child: child);
+    return Center(child: ConstrainedBox(constraints: BoxConstraints(maxWidth: maxWidth), child: child));
+  }
+}
+
 /// A page of the content area: what scrolls goes under a strip along the top
 /// (the status bar and, with [back], a back button) which fills in as
 /// content goes under it and shows [title] once the page's own heading has

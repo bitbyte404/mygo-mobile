@@ -35,8 +35,7 @@ class _RecentViewState extends State<RecentView> {
       if (hasSource)
         Padding(
           padding: const EdgeInsets.only(bottom: 16),
-          child: SizedBox(
-            width: 280,
+          child: MgPageTabs(
             child: MgSegmented<bool>(values: const [true, false], labels: [s['fromSource'], s['fromLocal']], selected: _source, onChanged: (v) => setState(() => _source = v)),
           ),
         ),

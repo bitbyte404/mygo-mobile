@@ -17,10 +17,13 @@ import 'package:pointycastle/export.dart' as pc;
 import 'package:mygo_mobile/core/errors.dart';
 import 'package:mygo_mobile/core/plugin/manifest.dart';
 import 'package:mygo_mobile/core/plugin/media_request.dart';
+import 'package:mygo_mobile/core/plugin/programs.dart';
+import 'package:mygo_mobile/core/runtime/plugin_runtime.dart' show ExecSpec;
 import 'package:mygo_mobile/core/storage/file_plugin_data.dart';
 import 'package:mygo_mobile/core/storage/plugin_data.dart';
 
 import 'js_engine.dart';
+import 'relay_exec.dart';
 
 export 'package:mygo_mobile/core/errors.dart';
 
@@ -35,6 +38,8 @@ class PluginHost {
     this.platform = '',
     this.arch = '',
     this.onEvent,
+    this.granted = false,
+    this.exec,
     HttpClient? httpClient,
   }) : _http = httpClient ?? _defaultClient();
 
@@ -47,6 +52,23 @@ class PluginHost {
   final String arch;
   final HostEvent? onEvent;
   final HttpClient _http;
+
+  /// Whether the listener let it start programs (the desktop's Grant).
+  final bool granted;
+
+  /// The relay its programs run on (host.spawn), if this app is paired with one.
+  final ExecSpec? exec;
+  RelayEndpoint? _relay;
+  final Map<int, RelayProcess> _procs = {};
+  int _nextProc = 1;
+
+  /// Whether its programs run on the relay. Then its fetches go through the
+  /// relay too, so the program and the plugin reach the internet from one
+  /// place, as on the desktop (an address one hands the other often only
+  /// works from where it was asked for); and like the desktop, which lets a
+  /// plugin with programs reach 127.0.0.1 and localhost, it reaches the
+  /// relay's loopback, where its programs serve.
+  bool get viaRelay => exec != null && granted && manifest.process.isNotEmpty;
 
   static const callTimeout = Duration(seconds: 30);
   static const signInTimeout = Duration(minutes: 5);
@@ -89,6 +111,8 @@ class PluginHost {
     _storage = _data.loadStorage();
     _settings = _data.loadSettings();
     _watched = MediaRequests.storageKeys(manifest);
+    final ex = exec;
+    if (ex != null && ex.relay.isNotEmpty) _relay = RelayEndpoint(Uri.parse(ex.relay), ex.token, manifest.id);
     _loadLocales();
     final source = File('$dir/${manifest.main}').readAsStringSync();
     if (manifest.main.endsWith('.ts')) {
@@ -186,6 +210,10 @@ class PluginHost {
   }
 
   void close() {
+    for (final p in _procs.values) {
+      p.close();
+    }
+    _procs.clear();
     for (final t in _timers.values) {
       t.cancel();
     }
@@ -306,11 +334,38 @@ class PluginHost {
         _timers.remove((a['id'] as num).toInt())?.cancel();
         return jsUndefined;
       case 'fetch':
-        if (manifest.network.isEmpty) throw JsError('fetch: the plugin has no network permission');
+        if (manifest.network.isEmpty && !viaRelay) throw JsError('fetch: the plugin has no network permission');
         final u = Uri.tryParse('${a['url']}');
         if (u == null || (u.scheme != 'http' && u.scheme != 'https')) throw JsError('fetch: not a web address: ${a['url']}');
-        if (!hostAllowed(manifest.network, u.host)) throw JsError('webapi: host ${u.host.toLowerCase()} is not allowed');
-        _fetch((a['id'] as num).toInt(), a, bytes);
+        if (!_fetchAllowed(u.host)) throw JsError('webapi: host ${u.host.toLowerCase()} is not allowed');
+        if (viaRelay && _relay != null) {
+          _fetchViaRelay((a['id'] as num).toInt(), u, a, bytes);
+        } else {
+          _fetch((a['id'] as num).toInt(), a, bytes);
+        }
+        return jsUndefined;
+      case 'spawn':
+        return _spawn('${a['command']}', ((a['args'] as List?) ?? const []).map((e) => '$e').toList());
+      case 'spawn.err':
+        return _proc(a).errorOutput();
+      case 'spawn.pid':
+        return _proc(a).pid;
+      case 'spawn.write':
+        _guard(() => _proc(a).write('${a['data']}'));
+        return jsUndefined;
+      case 'spawn.closeStdin':
+        _guard(() => _proc(a).closeStdin());
+        return jsUndefined;
+      case 'spawn.kill':
+        _guard(() => _proc(a).kill());
+        return jsUndefined;
+      case 'spawn.readLine':
+        final id = (a['id'] as num).toInt();
+        _proc(a).readLine().then((l) => _settle(id, true, l), onError: (Object e) => _settle(id, false, null, error: _msg(e)));
+        return jsUndefined;
+      case 'spawn.wait':
+        final id = (a['id'] as num).toInt();
+        _proc(a).wait().then((code) => _settle(id, true, code), onError: (Object e) => _settle(id, false, null, error: _msg(e)));
         return jsUndefined;
       case 'waitForRedirect':
         _waitForRedirect((a['id'] as num).toInt(), (a['opts'] as Map?)?.cast<String, dynamic>() ?? {});
@@ -321,6 +376,72 @@ class PluginHost {
         return jsUndefined;
     }
     throw JsError('unknown host call: $op');
+  }
+
+  bool _fetchAllowed(String host) {
+    if (hostAllowed(manifest.network, host)) return true;
+    final h = host.toLowerCase();
+    return viaRelay && (h == '127.0.0.1' || h == 'localhost' || h == '::1' || h == '[::1]');
+  }
+
+  RelayProcess _proc(Map<String, dynamic> a) {
+    final p = _procs[(a['proc'] as num?)?.toInt()];
+    if (p == null) throw JsError('os: process already finished');
+    return p;
+  }
+
+  static String _msg(Object e) => e is StateError ? e.message : '$e';
+
+  static void _guard(void Function() f) {
+    try {
+      f();
+    } on StateError catch (e) {
+      throw JsError(e.message);
+    }
+  }
+
+  /// host.spawn, checked as the desktop checks it (the process permission,
+  /// the listener's grant, the program declared), then run on the relay. A
+  /// program nothing here can run fails at once, as a missing one does on the
+  /// desktop, saying what it needs.
+  Map<String, Object?> _spawn(String command, List<String> args) {
+    if (manifest.process.isEmpty) throw JsError('spawn needs the process permission');
+    if (!granted) throw JsError('the listener hasn\'t allowed this plugin to start programs');
+    final resolved = resolveSpawnCommand(dir, command);
+    if (!programsAllow(manifest.process, dir, resolved)) {
+      throw JsError('$command isn\'t one of the programs in the plugin\'s process permission');
+    }
+    final name = resolved.split('/').last;
+    final missing = resolved.contains('/') ? 'fork/exec $resolved: no such file or directory' : 'exec: "$resolved": executable file not found in \$PATH';
+    final relay = _relay;
+    final ex = exec;
+    if (relay == null || ex == null) {
+      throw JsError('$missing (a phone can\'t start programs: $name needs a computer, or a relay paired in Settings that has it)');
+    }
+    // A helper in the plugin's own folder never runs on the relay.
+    if (resolved.startsWith('$dir/') || !ex.programs.contains(name)) {
+      throw JsError('$missing (the relay doesn\'t have $name)');
+    }
+    // Ended ones are kept for their errorOutput, the last few of them.
+    final ended = [for (final e in _procs.entries) if (e.value.exited) e.key];
+    for (final k in ended.take(ended.length > 32 ? ended.length - 32 : 0)) {
+      _procs.remove(k);
+    }
+    final id = _nextProc++;
+    // Absolute paths go as the plugin gave them: the relay knows where it keeps its programs.
+    _procs[id] = RelayProcess(relay, command.startsWith('/') ? resolved : command, args);
+    return {'id': id};
+  }
+
+  Future<void> _fetchViaRelay(int id, Uri url, Map<String, dynamic> req, Uint8List? body) async {
+    try {
+      final headers = ((req['headers'] as List?) ?? []).map((e) => [(e as List)[0].toString(), e[1].toString()]).toList();
+      final r = await relayFetch(_relay!, url: url, method: '${req['method'] ?? 'GET'}', headers: headers, redirect: '${req['redirect'] ?? 'follow'}', body: body);
+      _settle(id, true, r.value, bytes: r.bytes);
+    } catch (e) {
+      final m = _msg(e).replaceFirst('Exception: ', '');
+      _settle(id, false, null, error: m.startsWith('fetch') || m.startsWith('webapi') ? m : 'fetch failed: $m');
+    }
   }
 
   static String _arch() {

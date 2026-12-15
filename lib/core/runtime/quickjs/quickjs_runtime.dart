@@ -17,5 +17,7 @@ class QuickJsRuntime implements PluginRuntime {
         platform: spec.platform,
         arch: spec.arch,
         prelude: spec.prelude,
+        granted: spec.granted,
+        exec: spec.exec,
       );
 }

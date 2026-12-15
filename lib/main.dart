@@ -12,6 +12,7 @@ import 'app/platform/platform.dart' show loadAppFonts;
 import 'app/services.dart';
 import 'features/plugins/install_flow.dart';
 import 'features/relay/relay_gate.dart';
+import 'features/settings/relay_section.dart' show pairFromLink;
 import 'ui/theme/mg_theme.dart';
 
 Future<void> main() async {
@@ -41,10 +42,11 @@ Future<void> main() async {
 
 bool _systemIsLight() => WidgetsBinding.instance.platformDispatcher.platformBrightness == Brightness.light;
 
-/// mygo-music://install-plugin?repo=owner/repo, as the desktop app answers.
+/// mygo-music://install-plugin?repo=owner/repo, as the desktop app answers,
+/// and mygo-music://relay?url=…&token=…, the web app's pairing link.
 void _listenForLinks() {
   final links = AppLinks();
-  links.uriLinkStream.listen(installFromLink, onError: (_) {});
+  links.uriLinkStream.listen((uri) => pairFromLink(uri) ?? installFromLink(uri), onError: (_) {});
 }
 
 /// The browser's deep link is the page address: ?install=owner/repo (or

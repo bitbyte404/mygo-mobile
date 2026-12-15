@@ -13,12 +13,14 @@ import 'package:mygo_mobile/core/plugin/media_request.dart';
 import 'package:mygo_mobile/data/plugins/community.dart';
 import 'package:mygo_mobile/data/plugins/plugin_manager.dart';
 import 'package:mygo_mobile/data/relay/relay_client.dart';
+import 'package:mygo_mobile/data/relay/relay_settings.dart';
 import 'package:mygo_mobile/data/settings/app_state.dart';
 import 'package:mygo_mobile/l10n/strings.dart';
 
 class Services {
-  Services({required this.app, required this.plugins, required this.player, MusicRepository? music, this.relay, CommunityController? community})
+  Services({required this.app, required this.plugins, required this.player, MusicRepository? music, this.relay, RelaySettings? relaySettings, CommunityController? community})
       : music = music ?? MusicRepository(plugins),
+        relaySettings = relaySettings ?? plugins.relay ?? RelaySettings(store: plugins.store, secrets: MemorySecretStore()),
         community = community ?? CommunityController() {
     likes = LikedStore(this.music);
   }
@@ -34,6 +36,10 @@ class Services {
 
   /// The relay the web build talks through (null on the phone).
   final RelayClient? relay;
+
+  /// Where plugins' programs run (host.spawn): the web build's relay, or the
+  /// one a phone is paired with in Settings.
+  final RelaySettings relaySettings;
 
   S get s => app.s;
 
@@ -79,7 +85,16 @@ class Services {
       // CDN from an https page: it plays through the relay's /stream, which
       // follows redirects keeping the headers to their host. On the phone
       // the redirects are followed here, for the same reason.
-      final out = r == null ? await follow.resolve(req) : MediaRequest(r.streamUrl(t.source, req));
+      // A plugin whose programs run on a phone's relay plays through that
+      // relay too: what it answers (a program serving on the relay's
+      // loopback, an address the relay asked for) only works from there.
+      final p = plugins.byId(t.source);
+      final paired = r == null && p != null && plugins.runsOnRelay(p) ? relaySettings.client : null;
+      final out = paired != null
+          ? MediaRequest(paired.streamUrl(t.source, req), paired.authHeaders)
+          : r == null
+              ? await follow.resolve(req)
+              : MediaRequest(r.streamUrl(t.source, req));
       return StreamInfo(url: out.url, headers: out.headers, type: s.type, quality: s.quality, bitRate: s.bitRate, size: s.size);
     };
     player.artRequest = (url) => imageRequest(url, px: MediaRequests.placeholderSize);

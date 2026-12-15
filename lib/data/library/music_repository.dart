@@ -4,7 +4,9 @@
 // API (internal/music/music.go) onto Dart methods. Errors are PluginError.
 import 'package:mygo_mobile/core/models/models.dart';
 import 'package:mygo_mobile/core/runtime/plugin_runtime.dart';
+import 'package:mygo_mobile/core/plugin/programs.dart';
 import 'package:mygo_mobile/data/plugins/plugin_manager.dart';
+import 'package:mygo_mobile/l10n/strings.dart';
 
 class MusicRepository {
   MusicRepository(this._plugins);
@@ -20,10 +22,25 @@ class MusicRepository {
     try {
       return await _p(pluginId).call(method, params);
     } on PluginError catch (e) {
+      final err = _withProgramsHint(pluginId, e);
       // The Plugins page says what it needs, and takes the listener to its settings.
-      if (e.code == PluginError.setup) _plugins.noteNeedsSetup(pluginId, e.message);
-      rethrow;
+      if (err.code == PluginError.setup) _plugins.noteNeedsSetup(pluginId, err.message);
+      if (identical(err, e)) rethrow;
+      throw err;
     }
+  }
+
+  /// A plugin that needs programs nothing here can run says, as on the
+  /// desktop, to install them; on a phone the way is a relay, so that is said too.
+  PluginError _withProgramsHint(String pluginId, PluginError e) {
+    final p = _plugins.byId(pluginId);
+    if (p == null || p.manifest.process.isEmpty || e.code != PluginError.setup) return e;
+    final r = _plugins.relay;
+    final n = programNeeds(p.manifest.process, relayPrograms: r != null && r.paired ? r.programSet : null);
+    if (n.support != ProgramSupport.missing) return e;
+    final s = S(_plugins.language);
+    final hint = r != null && r.paired ? s['programsRelayLacks'].replaceAll('{missing}', n.missing.join(', ')) : s['programsNoRelay'];
+    return PluginError(e.code, e.message.isEmpty ? hint : '${e.message}\n$hint');
   }
 
   static Map _map(Object? r) => (r as Map?) ?? const {};

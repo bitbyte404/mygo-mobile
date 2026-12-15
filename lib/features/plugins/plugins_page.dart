@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:mygo_mobile/app/app.dart' show navigatorKey;
 import 'package:mygo_mobile/app/services.dart';
+import 'package:mygo_mobile/core/plugin/programs.dart';
 import 'package:mygo_mobile/data/plugins/community.dart';
 import 'package:mygo_mobile/data/plugins/plugin_manager.dart';
 import 'package:mygo_mobile/features/shell/navigation.dart';
@@ -18,6 +19,7 @@ import 'package:mygo_mobile/l10n/strings.dart';
 import 'package:mygo_mobile/ui/ui.dart';
 
 import 'install_flow.dart';
+import 'programs_ui.dart';
 import 'plugin_settings_page.dart';
 import 'plugin_tile.dart';
 
@@ -134,17 +136,13 @@ class _PluginsPageState extends State<PluginsPage> {
     final pal = context.mg;
     final header = <Widget>[
       MgHeading(s['plugins'], compact: isCompact(context)),
-      Align(
-        alignment: Alignment.centerLeft,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 320),
-          child: MgSegmented<bool>(
-            key: const ValueKey('plugins-tabs'),
-            values: const [false, true],
-            labels: [s['installed'], s['community']],
-            selected: _community,
-            onChanged: _choose,
-          ),
+      MgPageTabs(
+        child: MgSegmented<bool>(
+          key: const ValueKey('plugins-tabs'),
+          values: const [false, true],
+          labels: [s['installed'], s['community']],
+          selected: _community,
+          onChanged: _choose,
         ),
       ),
       const SizedBox(height: 18),
@@ -162,7 +160,7 @@ class _PluginsPageState extends State<PluginsPage> {
       child: _community
           ? _CommunityTab(key: const PageStorageKey('plugins-community'), header: header)
           : ListenableBuilder(
-              listenable: svc.plugins,
+              listenable: Listenable.merge([svc.plugins, svc.relaySettings]),
               builder: (context, _) {
                 final list = svc.plugins.plugins;
                 _reveal();
@@ -361,7 +359,14 @@ class _Permissions extends StatelessWidget {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (m.network.isEmpty && m.process.isEmpty) line(MgIcons.shield, s['noPermissions']),
       if (m.network.isNotEmpty) line(MgIcons.globe, m.network.contains('*') ? s['canReachAny'] : s['canReach'].replaceAll('{hosts}', m.network.join(', '))),
-      if (m.process.isNotEmpty) line(MgIcons.alert, s['wantsPrograms'].replaceAll('{list}', m.process.join(', ')), color: pal.accent),
+      if (m.process.isNotEmpty) ...[
+        Padding(
+          padding: const EdgeInsets.only(top: 3, bottom: 1),
+          child: Row(children: [ProgramsLabel(svc.relaySettings.needs(m.process))]),
+        ),
+        line(MgIcons.code, s['wantsPrograms'].replaceAll('{list}', programNames(m.process).join(', '))),
+        GrantPrograms(plugin: plugin),
+      ],
     ]);
   }
 }
@@ -401,7 +406,7 @@ class _CommunityTabState extends State<_CommunityTab> {
     final s = svc.s;
     final pal = context.mg;
     return ListenableBuilder(
-      listenable: Listenable.merge([svc.community, svc.plugins]),
+      listenable: Listenable.merge([svc.community, svc.plugins, svc.relaySettings]),
       builder: (context, _) {
         final c = svc.community;
         final installed = {
@@ -464,11 +469,14 @@ class _CommunityTabState extends State<_CommunityTab> {
               title: c.searched.isEmpty ? s['noCommunityPlugins'] : s['noPluginsFound'].replaceAll('{q}', c.searched),
             ));
           } else {
+            final needs = svc.relaySettings.needs;
             rows.add(grid([
-              for (final l in c.list)
+              // What works here first; those needing programs nothing here runs last.
+              for (final l in c.ordered(needs))
                 _ListingCard(
                   key: ValueKey(l.repo),
                   listing: l,
+                  needs: c.processOf(l) == null ? null : needs(c.processOf(l)!),
                   installed: installed.contains(l.repo.toLowerCase()),
                   busy: c.installing != null && c.installing!.toLowerCase() == l.repo.toLowerCase(),
                 ),
@@ -531,9 +539,12 @@ class _ErrorView extends StatelessWidget {
 /// A plugin on GitHub: who made it and what it does, a link to its
 /// repository, its stars, and Install, or that it is.
 class _ListingCard extends StatelessWidget {
-  const _ListingCard({super.key, required this.listing, required this.installed, required this.busy});
+  const _ListingCard({super.key, required this.listing, required this.installed, required this.busy, this.needs});
   final CommunityListing listing;
   final bool installed, busy;
+
+  /// What its plugin.json says of programs, once read.
+  final ProgramNeeds? needs;
 
   Future<void> _install() async {
     final c = svc.community;
@@ -581,7 +592,15 @@ class _ListingCard extends StatelessWidget {
         Row(children: [
           MgIcon(MgIcons.star, size: 13, color: pal.faint),
           const SizedBox(width: 6),
-          Expanded(child: Text(_count(l.stars), style: TextStyle(fontSize: 12, color: pal.muted))),
+          Text(_count(l.stars), style: TextStyle(fontSize: 12, color: pal.muted)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: needs == null || !needs!.needsPrograms ? const SizedBox.shrink() : FittedBox(fit: BoxFit.scaleDown, child: ProgramsLabel(needs!)),
+            ),
+          ),
+          const SizedBox(width: 6),
           if (installed)
             SizedBox(
               height: 32,

@@ -11,6 +11,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import 'package:mygo_mobile/core/plugin/programs.dart';
+
 /// The topic the plugins' README asks them to have, which is how others find
 /// them: the website's plugins page lists them, and the app's.
 const kPluginTopic = 'mygo-music-plugin';
@@ -23,7 +25,7 @@ const communityLimit = 1000;
 
 /// A plugin someone published: a public repository with the topic.
 class CommunityListing {
-  const CommunityListing({required this.repo, required this.name, required this.owner, this.avatar = '', this.description = '', this.url = '', this.stars = 0});
+  const CommunityListing({required this.repo, required this.name, required this.owner, this.avatar = '', this.description = '', this.url = '', this.stars = 0, this.branch = '', this.pushedAt = ''});
 
   /// owner/repo, to install it from.
   final String repo;
@@ -39,6 +41,12 @@ class CommunityListing {
   /// Its page on GitHub.
   final String url;
   final int stars;
+
+  /// Its default branch, where its plugin.json is read from ('' if unknown).
+  final String branch;
+
+  /// When it last changed, so what was read of it is read again after.
+  final String pushedAt;
 }
 
 /// A page of the list, and whether there are more after it.
@@ -90,6 +98,8 @@ CommunityPage parseCommunityPage(Object? json, int page) {
       description: r['description'] is String ? (r['description'] as String).trim() : '',
       url: r['html_url'] is String ? r['html_url'] as String : 'https://github.com/$repo',
       stars: (r['stargazers_count'] as num?)?.toInt() ?? 0,
+      branch: r['default_branch'] is String ? r['default_branch'] as String : '',
+      pushedAt: r['pushed_at'] is String ? r['pushed_at'] as String : '',
     ));
   }
   final seen = (page < 1 ? 1 : page) * communityPerPage;
@@ -171,14 +181,120 @@ class CommunityClient {
   }
 }
 
+/// Where a listed plugin's plugin.json is: raw.githubusercontent.com, which
+/// has no API rate limit (unlike api.github.com) and answers cross-origin
+/// requests, at its default branch (HEAD when the search didn't say).
+Uri pluginManifestUrl(CommunityListing l, {String raw = 'https://raw.githubusercontent.com'}) =>
+    Uri.parse('$raw/${l.repo}/${l.branch.isEmpty ? 'HEAD' : Uri.encodeComponent(l.branch)}/plugin.json');
+
+/// The programs a plugin.json asks to start (permissions.process: a list, or
+/// true for any), or null when it isn't one.
+List<String>? processOfManifest(String text) {
+  try {
+    final j = jsonDecode(text);
+    if (j is! Map) return null;
+    final perms = j['permissions'];
+    if (perms is! Map) return const [];
+    final p = perms['process'];
+    if (p == true) return const ['*'];
+    if (p is List) return [for (final e in p) '$e'];
+    return const [];
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Reads listed plugins' plugin.json to tell which start programs, a few
+/// at a time, each once per change of the repository.
+class ManifestProbe {
+  ManifestProbe({http.Client? client, this.concurrency = 6}) : _http = client ?? http.Client();
+  final http.Client _http;
+  final int concurrency;
+  final Map<String, Future<List<String>?>> _cache = {};
+  int _running = 0;
+  final List<Completer<void>> _queue = [];
+
+  /// Its permissions.process, or null when it couldn't be read.
+  Future<List<String>?> process(CommunityListing l) =>
+      _cache.putIfAbsent('${l.repo.toLowerCase()}@${l.pushedAt}', () => _limited(() => _read(l)));
+
+  Future<T> _limited<T>(Future<T> Function() f) async {
+    if (_running >= concurrency) {
+      final c = Completer<void>();
+      _queue.add(c);
+      await c.future;
+    }
+    _running++;
+    try {
+      return await f();
+    } finally {
+      _running--;
+      if (_queue.isNotEmpty) _queue.removeAt(0).complete();
+    }
+  }
+
+  Future<List<String>?> _read(CommunityListing l) async {
+    try {
+      final r = await _http.get(pluginManifestUrl(l)).timeout(const Duration(seconds: 15));
+      if (r.statusCode != 200) return null;
+      return processOfManifest(utf8.decode(r.bodyBytes, allowMalformed: true));
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+/// The order the list shows: what works here first (no programs, or a relay
+/// that runs them), then what's not known yet, then what needs programs
+/// nothing here can run; by stars within each, as GitHub ordered them.
+List<CommunityListing> orderByUsability(List<CommunityListing> list, List<String>? Function(CommunityListing) processOf, ProgramNeeds Function(List<String>) needs) {
+  int rank(CommunityListing l) {
+    final p = processOf(l);
+    if (p == null) return 1;
+    return needs(p).support == ProgramSupport.missing ? 2 : 0;
+  }
+
+  final indexed = [for (var i = 0; i < list.length; i++) (i, rank(list[i]), list[i])];
+  indexed.sort((a, b) => a.$2 != b.$2 ? a.$2 - b.$2 : a.$1 - b.$1);
+  return [for (final e in indexed) e.$3];
+}
+
 /// What the Plugins page has of the plugins on GitHub: those a search found,
 /// or all of them, a page at a time (the desktop's communityState).
 class CommunityController extends ChangeNotifier {
-  CommunityController({Future<CommunityPage> Function(String query, int page)? fetch, DateTime Function()? clock})
+  CommunityController({Future<CommunityPage> Function(String query, int page)? fetch, DateTime Function()? clock, Future<List<String>?> Function(CommunityListing)? probe, this.probeWait = const Duration(seconds: 4)})
       : _fetch = fetch ?? CommunityClient().fetch,
+        _probe = probe ?? ManifestProbe().process,
         _clock = clock ?? DateTime.now;
 
   final Future<CommunityPage> Function(String query, int page) _fetch;
+  final Future<List<String>?> Function(CommunityListing) _probe;
+
+  /// How long a page waits for its plugins' plugin.json before it shows, so
+  /// it mostly shows in its final order; what comes later moves it then.
+  final Duration probeWait;
+
+  final Map<String, List<String>> _process = {};
+
+  /// What a listed plugin's plugin.json says it starts (permissions.process),
+  /// or null while that isn't known.
+  List<String>? processOf(CommunityListing l) => _process[l.repo.toLowerCase()];
+
+  /// The list in the order to show it ([orderByUsability]).
+  List<CommunityListing> ordered(ProgramNeeds Function(List<String>) needs) => orderByUsability(list, processOf, needs);
+
+  Future<void> _probeAll(List<CommunityListing> ls) {
+    final all = <Future<void>>[];
+    for (final l in ls) {
+      if (_process.containsKey(l.repo.toLowerCase())) continue;
+      all.add(_probe(l).then((p) {
+        if (p == null) return;
+        _process[l.repo.toLowerCase()] = p;
+        if (!loading) notifyListeners();
+      }, onError: (Object _) {}));
+    }
+    return Future.wait(all);
+  }
   final DateTime Function() _clock;
 
   /// How long a list stays good.
@@ -231,6 +347,8 @@ class CommunityController extends ChangeNotifier {
     try {
       final got = await _fetch(query, page);
       if (gen != _gen) return; // a list asked for since takes its place
+      await _probeAll(got.listings).timeout(probeWait, onTimeout: () => <void>[]);
+      if (gen != _gen) return;
       if (page == 1) _at = _clock();
       // The stars, which order the list, may have moved one already listed
       // onto this page.

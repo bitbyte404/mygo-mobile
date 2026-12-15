@@ -2,17 +2,35 @@
 #   flutter build web --release --no-web-resources-cdn && tool/stamp_sw.sh
 #   (cd relay && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o ../dist/mygo-relay .)
 #   docker build -f Dockerfile.prebuilt -t mygo-web .
-# Expects build/web/ and dist/mygo-relay in the build context.
-FROM busybox:stable-musl AS prep
-RUN mkdir -p /out/data
+# Expects build/web/ and dist/mygo-relay in the build context. Pulls the
+# programs plugins may start (ffmpeg, ffprobe, yt-dlp, Deno) as Dockerfile does.
+ARG FFMPEG_IMAGE=mwader/static-ffmpeg:9.1-1
+ARG DENO_IMAGE=denoland/deno:bin-2.9.9
 
-FROM gcr.io/distroless/static-debian12:nonroot
+FROM ${FFMPEG_IMAGE} AS ffmpeg
+FROM ${DENO_IMAGE} AS deno
+FROM --platform=$BUILDPLATFORM alpine:3 AS ytdlp
+ARG TARGETARCH
+RUN apk add --no-cache curl ca-certificates \
+ && case "$TARGETARCH" in amd64) f=yt-dlp_linux ;; arm64) f=yt-dlp_linux_aarch64 ;; *) echo "no yt-dlp build for $TARGETARCH" >&2; exit 1 ;; esac \
+ && curl -fsSL -o /yt-dlp "https://github.com/yt-dlp/yt-dlp/releases/latest/download/$f" \
+ && chmod 755 /yt-dlp \
+ && mkdir -p /out/data
+
+FROM debian:bookworm-slim
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates \
+ && rm -rf /var/lib/apt/lists/* \
+ && groupadd -g 65532 nonroot && useradd -u 65532 -g 65532 -d /data -s /usr/sbin/nologin nonroot
+COPY --from=ffmpeg /ffmpeg /ffprobe /usr/local/bin/
+COPY --from=deno /deno /usr/local/bin/deno
+COPY --from=ytdlp /yt-dlp /usr/local/bin/yt-dlp
 COPY dist/mygo-relay /app/mygo-relay
 COPY build/web /app/web
-COPY --from=prep --chown=65532:65532 /out/data /data
+COPY --from=ytdlp --chown=65532:65532 /out/data /data
 ENV LISTEN=:8080 RELAY_STATIC=/app/web RELAY_DATA=/data
 EXPOSE 8080
 VOLUME ["/data"]
-USER nonroot
+USER 65532:65532
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s CMD ["/app/mygo-relay", "-healthcheck"]
 ENTRYPOINT ["/app/mygo-relay"]

@@ -17,7 +17,10 @@ import 'package:mygo_mobile/data/relay/relay_client.dart' show RelayError;
 import 'package:mygo_mobile/l10n/strings.dart';
 import 'package:mygo_mobile/ui/ui.dart';
 
+import 'package:mygo_mobile/core/plugin/programs.dart';
+
 import 'plugins_page.dart' show showInstalledPlugin;
+import 'programs_ui.dart';
 
 class PermissionsView extends StatelessWidget {
   const PermissionsView({super.key, required this.manifest, required this.strings, this.highlight = const []});
@@ -48,7 +51,10 @@ class PermissionsView extends StatelessWidget {
       if (m.process.isNotEmpty) ...[
         const SizedBox(height: 10),
         Text(s['process'], style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: pal.muted)),
-        for (final h in m.process) Text(h, style: TextStyle(fontFamily: 'monospace', fontSize: 13, color: pal.text)),
+        const SizedBox(height: 4),
+        // By name: plugins list several places for one program.
+        for (final h in programNames(m.process))
+          Text(h == '*' ? '* (${s.zh ? '任意程序' : 'any program'})' : h, style: TextStyle(fontFamily: 'monospace', fontSize: 13, color: h == '*' ? pal.accent : pal.text)),
       ],
     ]);
   }
@@ -196,9 +202,13 @@ class InstallFlow {
 /// caller's BuildContext, so a link that arrives while no page is open (or
 /// before the first frame) gets the same dialogs and messages as a tap.
 class NavigatorInstallPresenter implements InstallPresenter {
-  NavigatorInstallPresenter(this.navigator, this.strings);
+  NavigatorInstallPresenter(this.navigator, this.strings, {this.programsNote});
   final GlobalKey<NavigatorState> navigator;
   final S Function() strings;
+
+  /// What the review says of the programs a plugin starts (the app's:
+  /// [appProgramsNote]), and whether it's a warning; null for nothing.
+  final ({String text, bool warn})? Function(Manifest m, S s)? programsNote;
   bool _busy = false;
 
   /// A context under the root Overlay, where dialogs and toasts go.
@@ -248,6 +258,7 @@ class NavigatorInstallPresenter implements InstallPresenter {
             const SizedBox(height: 16),
             if (pending.newHosts.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(s['newPermissions'], style: TextStyle(color: pal.accent))),
             PermissionsView(manifest: m, strings: s, highlight: pending.newHosts),
+            ..._programsNote(ctx, m, s),
           ]);
         }),
       ),
@@ -259,6 +270,28 @@ class NavigatorInstallPresenter implements InstallPresenter {
     return yes == true;
   }
 
+  /// What the review warns of programs a phone or browser can't run.
+  List<Widget> _programsNote(BuildContext ctx, Manifest m, S s) {
+    final got = programsNote?.call(m, s);
+    if (got == null) return const [];
+    final note = got.text;
+    final pal = ctx.mg;
+    final missing = got.warn;
+    return [
+      const SizedBox(height: 12),
+      Container(
+        key: const ValueKey('install-programs-note'),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(color: missing ? pal.accent.withValues(alpha: 0.1) : pal.hover, borderRadius: BorderRadius.circular(10)),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Padding(padding: const EdgeInsets.only(top: 1), child: MgIcon(missing ? MgIcons.alert : MgIcons.info, size: 15, color: missing ? pal.accent : pal.muted)),
+          const SizedBox(width: 8),
+          Expanded(child: Text(note, style: TextStyle(fontSize: 12.5, height: 1.45, color: missing ? pal.accent : pal.text))),
+        ]),
+      ),
+    ];
+  }
+
   @override
   void notify(String message, {required bool error}) {
     final ctx = _context;
@@ -268,6 +301,14 @@ class NavigatorInstallPresenter implements InstallPresenter {
     }
     toast(ctx, message, duration: Duration(seconds: error ? 7 : 3));
   }
+}
+
+/// What the install review says of programs, with the app's relay.
+({String text, bool warn})? appProgramsNote(Manifest m, S s) {
+  final r = svc.relaySettings;
+  final n = r.needs(m.process);
+  final text = programsInstallNote(n, s, host: relayHostLabel(), web: r.web != null);
+  return text == null ? null : (text: text, warn: n.support == ProgramSupport.missing);
 }
 
 /// Waits (a frame at a time, up to [limit]) for the root navigator to be up:
@@ -300,7 +341,7 @@ InstallFlow _appInstallFlow() {
       plugins.setActive(pending.manifest.id);
       return plugins.byId(pending.manifest.id)?.error;
     },
-    presenter: NavigatorInstallPresenter(navigatorKey, () => svc.s),
+    presenter: NavigatorInstallPresenter(navigatorKey, () => svc.s, programsNote: appProgramsNote),
     strings: () => svc.s,
     report: (step, e) => reportClientError('install', '$step: $e'),
     onInstalled: showInstalledPlugin,

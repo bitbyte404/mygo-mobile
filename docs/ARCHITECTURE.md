@@ -99,6 +99,17 @@ flowchart TB
 - Inside the isolate, `PluginHost` implements the desktop host API (`internal/plugin/host.go`) in
   Dart: storage, settings, locales (`host.t`), md5/AES/RSA, `fetch` limited to the manifest's
   network permission, timers, sign-in prompts (QR / link) and `openURL`, reported as events.
+- `host.spawn` (programs a plugin declares in `permissions.process`) can't run on a phone or in a
+  browser; it runs on a relay (relay/exec.go): `RelayProcess` (quickjs/relay_exec.dart) and
+  `RelayProc` (web/mygo/plugin_worker.js) keep the desktop's process object and its errors (the
+  permission, the listener's grant, the program declared are checked here first, as the desktop
+  does; a program nothing here can run fails at once, as a missing one does there). A plugin whose
+  programs run on the relay also fetches and plays through it (`PluginManager.runsOnRelay`), so its
+  requests, its programs and its audio come from one place, and it reaches the relay's loopback
+  where its programs serve, as the desktop lets such a plugin reach 127.0.0.1. Which relay:
+  `RelaySettings` (data/relay) — the web app's own server, or the one a phone paired with (address
+  in the Store, device token in secure storage). Upstream offers no capability check beyond trying
+  `host.spawn`, so none is added.
 - `JsEngine` calls `libmygojs` (QuickJS-ng + `native/mygojs.c`) through `dart:ffi`. A Dart isolate
   is not bound to an OS thread: between calls it may resume on another thread of the VM's pool, so
   every `mg_*` entry point re-reads the stack top (`JS_UpdateStackTop`) on the thread it runs on;
@@ -133,14 +144,8 @@ macOS; make sure the `mg_*` symbols are not dead-stripped). audio_service / just
 `Info.plist`. Edge-to-edge needs nothing extra (iOS draws under the bars; the app already pads by
 `viewPadding`).
 
-**Web.** There is no `dart:ffi`, so `runtime_factory.dart` picks `UnsupportedRuntime` (plugins fail
-to start with a clear error). A web runtime would implement `PluginRuntime` by running the plugin
-in a Web Worker with the host API written in JS (the counterpart of `prelude.js` + `PluginHost`),
-storage in IndexedDB, and `fetch` relayed through a small proxy (plugins' APIs rarely send CORS
-headers; the manifest's network permission still applies at the relay). Two IO-bound pieces would
-need web variants too: `PluginManager`/`Installer` (plugin folders on disk) and `AppState`
-(settings files), e.g. behind a small storage interface. The UI, design system, repositories and
-player model need no change.
+**Web.** Done (docs/WEB.md): `WebWorkerRuntime` runs each plugin in a Web Worker with the host API
+in JS, storage in IndexedDB, `fetch` and programs through the relay.
 
 **Desktop (Linux/macOS/Windows).** `QuickJsRuntime` works wherever `libmygojs` can be built
 (`native/build.sh host` already builds it for the Linux test runs).

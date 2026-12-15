@@ -17,12 +17,19 @@ services:
       RELAY_SECURE_COOKIE: ${RELAY_SECURE_COOKIE:-1}
       RELAY_REPOS: ${RELAY_REPOS:-}
       RELAY_MEDIA_HOSTS: ${RELAY_MEDIA_HOSTS:-}
+      # Programs plugins may start (ffmpeg, ffprobe, yt-dlp by default; "off" for none)
+      RELAY_EXEC: ${RELAY_EXEC:-yt-dlp,ffmpeg,ffprobe}
+      RELAY_EXEC_TIMEOUT: ${RELAY_EXEC_TIMEOUT:-1h}
+      RELAY_YTDLP_UPDATE: ${RELAY_YTDLP_UPDATE:-1}
       HTTPS_PROXY: ${HTTPS_PROXY:-}
       HTTP_PROXY: ${HTTP_PROXY:-}
       NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1}
     volumes:
       - ./data:/data
     read_only: true
+    # yt-dlp unpacks itself into a temporary folder; programs get theirs in /data/exec.
+    tmpfs:
+      - /tmp
     security_opt:
       - no-new-privileges:true
     restart: unless-stopped

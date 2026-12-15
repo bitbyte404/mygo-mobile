@@ -48,7 +48,24 @@ browser ──────────────── https://music.example �
 - **No private network**: targets (and every redirect hop) must resolve to public addresses
   (loopback, RFC 1918, link-local, CGNAT, ULA… are refused) unless `RELAY_ALLOW_PRIVATE=1` (tests).
 - The browser's own cookies never go upstream. The page is cross-origin isolated (COOP/COEP/CORP).
-- The container runs distroless as `nonroot`, read-only except `/data`.
+- **Device tokens** (`POST /api/pair`, signed in): the web app's "Pair the phone app" asks the
+  relay for one and shows it as a QR code / `mygo-music://relay?url=…&token=…` link. It is
+  `mgd1.<nonce>.<HMAC of the nonce under RELAY_TOKEN>`: the relay stores nothing, RELAY_TOKEN never
+  leaves it, and changing RELAY_TOKEN revokes every device token.
+- **Programs for plugins** (`/api/exec`, relay/exec.go; MyGo Music's `host.spawn`): only with a
+  `RELAY_TOKEN`; only programs the registered plugin declares in `permissions.process` (MyGo
+  Music's matching rule) *and* that are on `RELAY_EXEC` and found on the relay; arguments as argv,
+  never a shell; a working folder per plugin under `/data/exec` and an environment with no relay
+  secrets; `RELAY_EXEC_TIMEOUT` per program, `RELAY_EXEC_MAX_OUTPUT` of stdout (and of stderr),
+  `RELAY_EXEC_MAX_PROCS` at once (8 per plugin); closing the event stream kills the program and
+  whatever it started. A program runs with the plugin's arguments, and some programs can run others
+  (yt-dlp's `--exec`, for one), so allowing a plugin to start programs trusts it with the container,
+  as the desktop trusts it with the computer. While a plugin has a program running, its fetches and
+  streams may reach the relay's loopback (where ffmpeg `-listen` serves), never the relay's own port.
+- The container runs as uid 65532 (`nonroot`), read-only except `/data` (and a `/tmp` tmpfs).
+  The image is Debian slim (yt-dlp's build needs glibc and zlib) with static ffmpeg/ffprobe,
+  yt-dlp and Deno (which yt-dlp uses for YouTube); yt-dlp is copied to `/data/bin` and updated
+  there (`yt-dlp -U`, checksummed) at start and daily.
 
 ## Environment
 
@@ -57,13 +74,18 @@ browser ──────────────── https://music.example �
 | `RELAY_TOKEN` | (none) | Access token. Unset = open (a warning is logged). |
 | `LISTEN` | `:8080` | Listen address. |
 | `RELAY_STATIC` | `web` (`/app/web` in the image) | The Flutter web build. |
-| `RELAY_DATA` | `data` (`/data` in the image) | Where `plugins.json` is kept. |
+| `RELAY_DATA` | `data` (`/data` in the image) | Where `plugins.json`, the updated yt-dlp (`bin/`) and programs' working folders (`exec/`) are kept. |
 | `RELAY_REPOS` | (any) | Comma list of `owner/repo` allowed to register. |
 | `RELAY_MEDIA_HOSTS` | | Extra hosts for `/stream` and `/img` (`*.example.com` patterns). |
 | `RELAY_ALLOW_MANIFEST_UPLOAD` | off | Let zip-installed plugins register without a token. |
 | `RELAY_SECURE_COOKIE` | off | Mark the session cookie Secure (set it behind https). |
 | `RELAY_ALLOW_PRIVATE` | off | Allow private addresses (tests only). |
-| `HTTPS_PROXY` / `HTTP_PROXY` / `NO_PROXY` | | Outbound proxy for the relay's requests. |
+| `HTTPS_PROXY` / `HTTP_PROXY` / `NO_PROXY` | | Outbound proxy for the relay's requests (and its programs'). |
+| `RELAY_EXEC` | `yt-dlp,ffmpeg,ffprobe` | Programs plugins may start, looked up on `PATH` (with `/data/bin` first); `off` for none. Needs `RELAY_TOKEN`. |
+| `RELAY_EXEC_TIMEOUT` | `1h` | Longest a program may run. |
+| `RELAY_EXEC_MAX_OUTPUT` | `67108864` | Most bytes of stdout (and of stderr) a program may write. |
+| `RELAY_EXEC_MAX_PROCS` | `16` | Programs running at once (8 per plugin). |
+| `RELAY_YTDLP_UPDATE` | on | Keep yt-dlp up to date in `/data/bin`; `0` to use the image's as it is. |
 
 ## Build and run
 

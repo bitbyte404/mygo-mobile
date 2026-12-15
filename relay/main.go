@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -33,6 +34,20 @@ func list(k string) []string {
 		}
 	}
 	return out
+}
+
+func duration(k string, def time.Duration) time.Duration {
+	if d, err := time.ParseDuration(strings.TrimSpace(os.Getenv(k))); err == nil && d > 0 {
+		return d
+	}
+	return def
+}
+
+func number(k string, def int) int {
+	if n, err := strconv.Atoi(strings.TrimSpace(os.Getenv(k))); err == nil && n > 0 {
+		return n
+	}
+	return def
 }
 
 func truthy(k string) bool {
@@ -76,6 +91,29 @@ func main() {
 		}
 	}
 	dataDir := env("RELAY_DATA", "data")
+	if _, port, err := net.SplitHostPort(addr); err == nil {
+		cfg.ListenPort = port
+	}
+	// Programs for plugins (exec.go): RELAY_EXEC names them ("off" for none),
+	// looked up with RELAY_DATA/bin (the updated yt-dlp) first.
+	binDir, _ := filepath.Abs(filepath.Join(dataDir, "bin"))
+	execPath := binDir + string(os.PathListSeparator) + env("PATH", "/usr/local/bin:/usr/bin:/bin")
+	names := []string{"yt-dlp", "ffmpeg", "ffprobe"}
+	if v, ok := os.LookupEnv("RELAY_EXEC"); ok {
+		names = list("RELAY_EXEC")
+		if l := strings.ToLower(strings.TrimSpace(v)); l == "off" || l == "none" || l == "0" {
+			names = nil
+		}
+	}
+	execDir, _ := filepath.Abs(filepath.Join(dataDir, "exec"))
+	cfg.Exec = ExecConfig{
+		Programs:  findPrograms(names, execPath),
+		Dir:       execDir,
+		Timeout:   duration("RELAY_EXEC_TIMEOUT", time.Hour),
+		MaxOutput: int64(number("RELAY_EXEC_MAX_OUTPUT", 64<<20)),
+		MaxProcs:  number("RELAY_EXEC_MAX_PROCS", 16),
+		Env:       execEnv(execPath),
+	}
 	reg, err := NewRegistry(filepath.Join(dataDir, "plugins.json"))
 	if err != nil {
 		log.Fatal(err)
@@ -98,6 +136,24 @@ func main() {
 		srv.Shutdown(ctx)
 	}()
 	log.Printf("mygo-relay %s listening on %s (static %s, data %s, plugins %d, proxy %v)", version, addr, cfg.StaticDir, dataDir, len(reg.List()), proxied)
+	switch {
+	case len(cfg.Exec.Programs) == 0:
+		log.Printf("programs for plugins: none")
+	case cfg.Token == "":
+		log.Printf("programs for plugins: off (they need RELAY_TOKEN); found %v", cfg.Exec.Names())
+	default:
+		log.Printf("programs for plugins: %v", cfg.Exec.Names())
+	}
+	if p := cfg.Exec.Programs["yt-dlp"]; p != nil && cfg.Token != "" && os.Getenv("RELAY_YTDLP_UPDATE") != "0" {
+		// The image's own, beside the copy kept in the data folder (which
+		// PATH finds first once it's there).
+		u := &ytdlpUpdater{prog: p, dst: filepath.Join(binDir, "yt-dlp"), env: cfg.Exec.Env, interval: 24 * time.Hour}
+		if b := findPrograms([]string{"yt-dlp"}, env("PATH", "/usr/local/bin:/usr/bin:/bin"))["yt-dlp"]; b != nil && b.Path() != u.dst {
+			u.bundled = b.Path()
+			p.addPath(u.bundled) // plugins may call it by either path
+		}
+		go u.run(context.Background())
+	}
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Fatal(err)
 	}

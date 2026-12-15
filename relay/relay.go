@@ -5,8 +5,10 @@ package main
 // (/api/plugins), sign-in to the relay (/api/session), and the web app.
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
@@ -26,7 +28,7 @@ import (
 	"time"
 )
 
-const version = "0.2.4"
+const version = "0.3.0"
 
 type Config struct {
 	Token          string   // RELAY_TOKEN: required on every API request when set
@@ -38,6 +40,8 @@ type Config struct {
 	SecureCookie   bool     // RELAY_SECURE_COOKIE: mark the session cookie Secure (behind https)
 	MaxBody        int64    // largest /relay response body
 	MaxRequestBody int64
+	ListenPort     string     // the relay's own port, which programs' loopback access never reaches
+	Exec           ExecConfig // programs for plugins (exec.go)
 }
 
 type Server struct {
@@ -49,6 +53,9 @@ type Server struct {
 	proxied  bool // upstream goes through an HTTP proxy (resolve-and-check before each request)
 	fonts    *fontCache
 	mux      *http.ServeMux
+	exec     *ExecConfig
+	procs    *execManager
+	local    *http.Client // the relay's own loopback, where programs serve (no proxy, no redirects)
 }
 
 // newTransport builds the upstream transport. Without a proxy, every
@@ -101,9 +108,12 @@ func NewServer(cfg Config, reg *Registry, rt http.RoundTripper, proxied bool) *S
 	if cfg.MaxRequestBody == 0 {
 		cfg.MaxRequestBody = 16 << 20
 	}
-	s := &Server{cfg: cfg, reg: reg, resolver: net.DefaultResolver, proxied: proxied}
+	cfg.Exec.defaults()
+	s := &Server{cfg: cfg, reg: reg, resolver: net.DefaultResolver, proxied: proxied, procs: newExecManager()}
+	s.exec = &s.cfg.Exec
 	noRedirect := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	s.client = &http.Client{Transport: rt, CheckRedirect: noRedirect, Timeout: 0}
+	s.local = &http.Client{Transport: &http.Transport{Proxy: nil, ResponseHeaderTimeout: 60 * time.Second, DisableCompression: true}, CheckRedirect: noRedirect}
 	s.gh = &GitHub{Client: &http.Client{Transport: rt, Timeout: 2 * time.Minute}, Codeload: "https://codeload.github.com", Raw: "https://raw.githubusercontent.com", TTL: 10 * time.Minute}
 	s.fonts = &fontCache{client: &http.Client{Transport: rt, Timeout: time.Minute}, base: "https://fonts.gstatic.com/s/"}
 	m := http.NewServeMux()
@@ -115,6 +125,9 @@ func NewServer(cfg Config, reg *Registry, rt http.RoundTripper, proxied bool) *S
 	m.HandleFunc("/api/github/zip", s.auth(s.githubZip))
 	m.HandleFunc("/api/github/manifest", s.auth(s.githubManifest))
 	m.HandleFunc("/api/log", s.auth(s.clientLog))
+	m.HandleFunc("/api/pair", s.auth(s.pair))
+	m.HandleFunc("/api/exec", s.auth(s.execHandler))
+	m.HandleFunc("/api/exec/", s.auth(s.execHandler))
 	m.HandleFunc("/relay", s.auth(s.relay))
 	m.HandleFunc("/stream", s.auth(s.media(false)))
 	m.HandleFunc("/img", s.auth(s.media(true)))
@@ -151,7 +164,7 @@ func (s *Server) authenticated(r *http.Request) bool {
 		return true
 	}
 	if a := r.Header.Get("Authorization"); strings.HasPrefix(a, "Bearer ") {
-		if subtle.ConstantTimeCompare([]byte(strings.TrimPrefix(a, "Bearer ")), []byte(s.cfg.Token)) == 1 {
+		if s.tokenOK(strings.TrimPrefix(a, "Bearer ")) {
 			return true
 		}
 	}
@@ -161,6 +174,59 @@ func (s *Server) authenticated(r *http.Request) bool {
 		}
 	}
 	return false
+}
+
+// tokenOK accepts RELAY_TOKEN itself or a device token made from it (pair).
+func (s *Server) tokenOK(t string) bool {
+	if subtle.ConstantTimeCompare([]byte(t), []byte(s.cfg.Token)) == 1 {
+		return true
+	}
+	return s.deviceTokenOK(t)
+}
+
+// Device tokens are what the web app hands a phone when it pairs (a QR code,
+// a mygo-music://relay link): "mgd1.<nonce>.<mac>", the MAC an HMAC of the
+// nonce under RELAY_TOKEN. The relay keeps nothing; RELAY_TOKEN never leaves
+// it, and changing RELAY_TOKEN signs every paired device out.
+const deviceTokenPrefix = "mgd1."
+
+func (s *Server) deviceMAC(nonce string) string {
+	m := hmac.New(sha256.New, []byte(s.cfg.Token))
+	m.Write([]byte("mygo-relay-device-v1:" + nonce))
+	return hex.EncodeToString(m.Sum(nil))[:40]
+}
+
+func (s *Server) newDeviceToken() string {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	nonce := base64.RawURLEncoding.EncodeToString(b)
+	return deviceTokenPrefix + nonce + "." + s.deviceMAC(nonce)
+}
+
+func (s *Server) deviceTokenOK(t string) bool {
+	if s.cfg.Token == "" || !strings.HasPrefix(t, deviceTokenPrefix) {
+		return false
+	}
+	nonce, mac, ok := strings.Cut(strings.TrimPrefix(t, deviceTokenPrefix), ".")
+	if !ok || len(nonce) < 16 || len(nonce) > 64 {
+		return false
+	}
+	return hmac.Equal([]byte(mac), []byte(s.deviceMAC(nonce)))
+}
+
+// pair answers a device token for a phone app (POST, signed in).
+func (s *Server) pair(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "POST" {
+		jsonError(w, 405, "method", "POST")
+		return
+	}
+	if s.cfg.Token == "" {
+		jsonError(w, 400, "no_token", "this relay has no RELAY_TOKEN, so a phone needs none")
+		return
+	}
+	writeJSON(w, 200, map[string]any{"token": s.newDeviceToken(), "version": version, "programs": s.exec.Names()})
 }
 
 func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
@@ -181,12 +247,18 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 			ids = append(ids, e.ID)
 		}
 	}
+	programs := []string{}
+	if authed && s.cfg.Token != "" {
+		programs = s.exec.Names()
+	}
 	writeJSON(w, 200, map[string]any{
 		"version":        version,
 		"tokenRequired":  s.cfg.Token != "",
 		"authenticated":  authed,
 		"plugins":        ids,
 		"manifestUpload": s.cfg.AllowUpload || s.cfg.Token != "",
+		// programs: what plugins can start here (host.spawn); none without a token.
+		"programs": programs,
 	})
 }
 
@@ -204,7 +276,7 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 200, map[string]any{"ok": true})
 			return
 		}
-		if subtle.ConstantTimeCompare([]byte(body.Token), []byte(s.cfg.Token)) != 1 {
+		if !s.tokenOK(strings.TrimSpace(body.Token)) {
 			time.Sleep(500 * time.Millisecond) // slow down guessing
 			jsonError(w, 401, "token", "wrong token")
 			return
@@ -450,6 +522,28 @@ func (s *Server) do(ctx context.Context, method string, u *url.URL, hdr http.Hea
 	}
 }
 
+// doLocal sends one request to the relay's own loopback (a program's port),
+// following no redirects.
+func (s *Server) doLocal(ctx context.Context, method string, u *url.URL, hdr http.Header, body []byte) (*http.Response, error) {
+	if u.Scheme != "http" {
+		return nil, &relayErr{403, "host", "programs on the relay are reached over http"}
+	}
+	var rb io.Reader
+	if body != nil {
+		rb = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), rb)
+	if err != nil {
+		return nil, &relayErr{400, "bad_request", err.Error()}
+	}
+	req.Header = hdr.Clone()
+	res, err := s.local.Do(req)
+	if err != nil {
+		return nil, &relayErr{502, "upstream", "fetch failed: " + err.Error()}
+	}
+	return res, nil
+}
+
 type relayErr struct {
 	status int
 	code   string
@@ -576,7 +670,20 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request) {
 	mode := r.Header.Get("X-Relay-Redirect")
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
-	res, final, redirected, err := s.do(ctx, method, u, hdr, body, mode != "manual" && mode != "error", func(h string) bool { return hostMatches(e.Network, h) })
+	var res *http.Response
+	var final *url.URL
+	var redirected bool
+	if isLoopbackHost(u.Hostname()) {
+		// What a program of the plugin's serves on the relay.
+		if err := s.loopbackAllowed(pid, u); err != nil {
+			jsonError(w, 403, "host", err.Error())
+			return
+		}
+		res, err = s.doLocal(ctx, method, u, hdr, body)
+		final = u
+	} else {
+		res, final, redirected, err = s.do(ctx, method, u, hdr, body, mode != "manual" && mode != "error", func(h string) bool { return hostMatches(e.Network, h) })
+	}
 	if err != nil {
 		writeRelayErr(w, err)
 		return
@@ -702,6 +809,21 @@ func (s *Server) media(image bool) http.HandlerFunc {
 				hdr.Set(k, v)
 			}
 		}
+		if isLoopbackHost(u.Hostname()) {
+			// A program of the plugin's serving its audio on the relay (ffmpeg -listen).
+			if err := s.loopbackAllowed(q.Get("plugin"), u); err != nil {
+				jsonError(w, 403, "host", err.Error())
+				return
+			}
+			res, err := s.doLocal(r.Context(), r.Method, u, hdr, nil)
+			if err != nil {
+				writeRelayErr(w, err)
+				return
+			}
+			defer res.Body.Close()
+			s.serveMedia(w, r, res, u, image)
+			return
+		}
 		var patterns []string
 		if pid := q.Get("plugin"); pid != "" {
 			e, ok := s.reg.Get(pid)
@@ -727,42 +849,47 @@ func (s *Server) media(image bool) http.HandlerFunc {
 			return
 		}
 		defer res.Body.Close()
-		if res.StatusCode == 304 {
-			w.WriteHeader(304)
-			return
-		}
-		if res.StatusCode >= 400 {
-			io.Copy(io.Discard, io.LimitReader(res.Body, 1<<16))
-			jsonError(w, res.StatusCode, "upstream", fmt.Sprintf("upstream answered %d", res.StatusCode))
-			return
-		}
-		ct := mediaType(res.Header.Get("Content-Type"), final.Path, image)
-		if ct == "" {
-			jsonError(w, 415, "not_media", "the answer is not "+map[bool]string{true: "an image", false: "audio"}[image])
-			return
-		}
-		h := w.Header()
-		h.Set("Content-Type", ct)
-		for _, k := range []string{"Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified", "ETag"} {
-			if v := res.Header.Get(k); v != "" && !(k == "Content-Length" && res.Uncompressed) {
-				h.Set(k, v)
-			}
-		}
-		if image {
-			h.Set("Cache-Control", "private, max-age=86400")
-		} else {
-			h.Set("Cache-Control", "private, no-transform, max-age=600")
-			if h.Get("Accept-Ranges") == "" && res.StatusCode == 206 {
-				h.Set("Accept-Ranges", "bytes")
-			}
-		}
-		h.Set("Cross-Origin-Resource-Policy", "same-origin")
-		w.WriteHeader(res.StatusCode)
-		if r.Method == "HEAD" {
-			return
-		}
-		flushCopy(w, res.Body)
+		s.serveMedia(w, r, res, final, image)
 	}
+}
+
+// serveMedia answers what upstream answered for /stream or /img, when it is media.
+func (s *Server) serveMedia(w http.ResponseWriter, r *http.Request, res *http.Response, final *url.URL, image bool) {
+	if res.StatusCode == 304 {
+		w.WriteHeader(304)
+		return
+	}
+	if res.StatusCode >= 400 {
+		io.Copy(io.Discard, io.LimitReader(res.Body, 1<<16))
+		jsonError(w, res.StatusCode, "upstream", fmt.Sprintf("upstream answered %d", res.StatusCode))
+		return
+	}
+	ct := mediaType(res.Header.Get("Content-Type"), final.Path, image)
+	if ct == "" {
+		jsonError(w, 415, "not_media", "the answer is not "+map[bool]string{true: "an image", false: "audio"}[image])
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", ct)
+	for _, k := range []string{"Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified", "ETag"} {
+		if v := res.Header.Get(k); v != "" && !(k == "Content-Length" && res.Uncompressed) {
+			h.Set(k, v)
+		}
+	}
+	if image {
+		h.Set("Cache-Control", "private, max-age=86400")
+	} else {
+		h.Set("Cache-Control", "private, no-transform, max-age=600")
+		if h.Get("Accept-Ranges") == "" && res.StatusCode == 206 {
+			h.Set("Accept-Ranges", "bytes")
+		}
+	}
+	h.Set("Cross-Origin-Resource-Policy", "same-origin")
+	w.WriteHeader(res.StatusCode)
+	if r.Method == "HEAD" {
+		return
+	}
+	flushCopy(w, res.Body)
 }
 
 func flushCopy(w http.ResponseWriter, r io.Reader) {

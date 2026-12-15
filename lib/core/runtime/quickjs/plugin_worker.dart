@@ -45,6 +45,8 @@ class PluginWorker implements PluginConnection {
     required String platform,
     required String arch,
     required String prelude,
+    bool granted = false,
+    ExecSpec? exec,
   }) async {
     final receive = ReceivePort();
     final isolate = await Isolate.spawn(_main, {
@@ -55,6 +57,8 @@ class PluginWorker implements PluginConnection {
       'platform': platform,
       'arch': arch,
       'prelude': prelude,
+      'granted': granted,
+      'exec': exec?.toMap(),
     }, debugName: 'plugin:$dir');
     final first = Completer<Map>();
     final early = <Map>[];
@@ -163,6 +167,8 @@ void _main(Map init) {
     language: init['language'] as String,
     platform: init['platform'] as String,
     arch: init['arch'] as String,
+    granted: init['granted'] == true,
+    exec: ExecSpec.fromMap(init['exec']),
     onEvent: (type, data) => out.send({'type': 'event', 'event': type, 'data': data}),
   );
   try {
