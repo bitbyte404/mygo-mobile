@@ -4,7 +4,7 @@
 
 /// The MyGo Music version whose plugin API this app implements; a plugin's
 /// minAppVersion is compared with it.
-const kPluginApiVersion = '0.1.25';
+const kPluginApiVersion = '0.1.27';
 
 /// Whether a plugin that asks for [minAppVersion] needs a newer app than
 /// this one. An empty or unreadable minAppVersion never does.

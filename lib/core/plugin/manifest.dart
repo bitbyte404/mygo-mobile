@@ -167,9 +167,21 @@ class Manifest {
     required this.settings,
     required this.navigation,
     this.requestHeaders = const [],
+    this.icon = '',
   });
 
   final String id, name, version, minAppVersion, main, playback;
+
+  /// plugin.json's icon (MyGo Music 0.1.26) as it gives it: a picture in the
+  /// plugin's folder, PNG, JPEG or WebP, square, at least 120 pixels across.
+  /// [iconFile] is the file it names, if it names one the app shows.
+  final String icon;
+
+  /// The plugin's icon, as a path in its folder ("icon.png", "art/logo.webp"),
+  /// or null when it names none there: one outside the folder (an absolute
+  /// path, one that leads out with .., a URL) isn't shown, as a plugin reads
+  /// no file but its own (the desktop's Plugin.Icon).
+  String? get iconFile => isLocalPath(icon) ? normalizeLocalPath(icon) : null;
   final List<String> network;
   final List<String> process;
   final List<SettingDef> settings;
@@ -221,6 +233,7 @@ class Manifest {
       navigation:
           raw['navigation'] is List ? (raw['navigation'] as List).whereType<Map>().map(NavItem.fromJson).toList() : [],
       requestHeaders: requestHeaders,
+      icon: raw['icon'] is String ? (raw['icon'] as String).trim() : '',
     );
   }
 
@@ -235,6 +248,7 @@ class Manifest {
         'settings': settings.map((s) => s.toJson()).toList(),
         'navigation': navigation.map((n) => n.toJson()).toList(),
         if (requestHeaders.isNotEmpty) 'requestHeaders': [for (final r in requestHeaders) r.toJson()],
+        if (icon.isNotEmpty) 'icon': icon,
       };
 }
 
@@ -280,4 +294,19 @@ bool isLocalPath(String path) {
     }
   }
   return depth > 0;
+}
+
+/// A local path ([isLocalPath]) without its "." and resolved ".." parts:
+/// "./art/../icon.png" is "icon.png".
+String normalizeLocalPath(String path) {
+  final out = <String>[];
+  for (final part in path.split('/')) {
+    if (part.isEmpty || part == '.') continue;
+    if (part == '..') {
+      if (out.isNotEmpty) out.removeLast();
+    } else {
+      out.add(part);
+    }
+  }
+  return out.join('/');
 }

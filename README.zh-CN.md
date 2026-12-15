@@ -46,8 +46,19 @@ Flutter + dart:ffi。
   深层链接 `mygo-music://install-plugin?repo=owner/repo`（与桌面应用响应的一致）会打开安装界面，
   冷启动时打开也会在应用就绪后继续安装。各入口走同一个安装流程，失败时会提示具体原因
   （例如插件要求更新的应用版本、权限声明无效、网络错误），成功也会提示。
-- **插件 API 与桌面版 0.1.25 对齐**：要求 `minAppVersion` 不高于 0.1.25 的插件都能安装。
+- **插件页**（与桌面版 0.1.26 起的一致）：在侧栏或图标栏中，手机上在「我的」里。
+  「已安装」：每个插件一张卡片，显示图标、版本和来源，下方列出它可访问的网站，可更新、设置和移除；
+  插件提示需要设置时，卡片会说明缺什么，并可直接进入它的设置。「社区」：其他人发布在 GitHub 上的插件
+  （带 `mygo-music-plugin` topic 的公开仓库，按星标数排序），每页 30 个，可搜索，点一下即走同一个
+  权限审查流程安装。无论从哪里安装，装好的插件都会在「已安装」中被滚动到并高亮。列表直接请求
+  GitHub API，网页版也一样；未登录 GitHub 时其搜索每分钟约 10 次，所以列表会保留一小时，
+  达到限制时页面会说明。
+- **插件图标**：`plugin.json` 的 `icon` 指向插件目录中的一张方形 PNG、JPEG 或 WebP（至少 120 像素）；
+  指向目录之外的文件会被忽略。没有图标时，从 GitHub 安装的插件显示其作者的头像，从 zip 安装的
+  显示名称的首字母。
+- **插件 API 与桌面版 0.1.27 对齐**：要求 `minAppVersion` 不高于 0.1.27 的插件都能安装。
   封面支持 `{size}` 尺寸占位，插件可为封面和音频请求附带请求头（跳转到其他主机时不再带上）。
+  桌面版独有的功能（通过 MCP 让编程助手控制、`host.spawn` 启动程序）不可用。
 - **插件设置**：按 `plugin.json` 中的类型显示文本框、密码框（遮挡输入）、开关和下拉选择；
   开关和下拉选择即改即存，文本和密码点「保存」后写入。
 - **浏览**——插件的首页（问候语下方）、页面、专辑、歌手、歌单、“查看全部”页面、电台。
@@ -145,6 +156,7 @@ flutter test test/unit                      # 无需网络：controllers、navig
 native/build.sh host
 MYGOJS_LIB=native/build/host/libmygojs.so flutter test test/kugou_live_test.dart
 MYGOJS_LIB=native/build/host/libmygojs.so flutter test test/stack_stress_test.dart   # 4 个插件 isolate，480 次调用
+MYGOJS_LIB=native/build/host/libmygojs.so flutter test test/community_live_test.dart # GitHub 插件列表，并从中安装 kugou-lite
 ```
 
 在代理环境下，用 `MYGO_HTTP_PROXY=host:port` 为插件流量指定一个无需认证的代理，并用 `NO_PROXY=127.0.0.1,localhost` 让测试运行器自身的

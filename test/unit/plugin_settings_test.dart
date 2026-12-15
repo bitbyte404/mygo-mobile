@@ -53,12 +53,13 @@ void main() {
   });
 
   group('plugin API version', () {
-    test('0.1.25, and newer asks for a newer app', () {
-      expect(kPluginApiVersion, '0.1.25');
+    test('0.1.27, and newer asks for a newer app', () {
+      expect(kPluginApiVersion, '0.1.27');
       expect(needsNewerApp(''), isFalse);
       expect(needsNewerApp('0.1.20'), isFalse);
-      expect(needsNewerApp('0.1.25'), isFalse);
-      expect(needsNewerApp('0.1.26'), isTrue);
+      expect(needsNewerApp('0.1.26'), isFalse);
+      expect(needsNewerApp('0.1.27'), isFalse);
+      expect(needsNewerApp('0.1.28'), isTrue);
       expect(needsNewerApp('0.2'), isTrue);
     });
   });

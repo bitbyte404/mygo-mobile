@@ -11,6 +11,7 @@ import 'package:mygo_mobile/core/runtime/plugin_runtime.dart';
 import 'package:mygo_mobile/core/storage/store.dart';
 
 import 'installer.dart';
+import 'plugin_icon.dart';
 
 /// Told when plugins come and go. In the browser this registers them with
 /// the relay, whose allowlist is the installed plugins' network permissions.
@@ -39,6 +40,17 @@ class InstalledPlugin {
   String? error;
   String? latestVersion;
 
+  /// Set when the plugin answered that it needs setting up (a setup error),
+  /// until a setting is saved; [setupReason] is what it said, if anything.
+  bool needsSetup = false;
+  String setupReason = '';
+
+  /// Told when something the Plugins page shows of it changes.
+  VoidCallback? onChanged;
+
+  /// What its card shows: its icon, its GitHub owner's picture, or none.
+  PluginIconSource get icon => pluginIconSource(manifest, origin);
+
   String get id => manifest.id;
   bool get updateAvailable => latestVersion != null && isNewerVersion(latestVersion!, manifest.version);
   bool can(String method) => worker?.can(method) ?? false;
@@ -51,6 +63,11 @@ class InstalledPlugin {
     final w = worker;
     if (w == null) throw PluginError('', error ?? 'the plugin isn\'t running');
     await w.setSetting(key, value);
+    if (needsSetup) {
+      needsSetup = false;
+      setupReason = '';
+      onChanged?.call();
+    }
   }
   /// The values its requestHeaders can name, as they are now.
   PluginValues get values => PluginValues(setting: (k) => settings[k], storage: (k) => worker?.storageValue(k));
@@ -177,7 +194,8 @@ class PluginManager extends ChangeNotifier {
       debugPrint('plugin $dir: $e');
       return null;
     }
-    final p = InstalledPlugin(dir, m, await Origin.read(store, dir), await _readLocales(dir));
+    final p = InstalledPlugin(dir, m, await Origin.read(store, dir), await _readLocales(dir))..onChanged = notifyListeners;
+    _icons.remove(m.id);
     plugins.removeWhere((x) => x.id == m.id);
     plugins.add(p);
     return p;
@@ -198,6 +216,8 @@ class PluginManager extends ChangeNotifier {
       ));
       p.worker = w;
       p.manifest = w.manifest;
+      p.needsSetup = false;
+      p.setupReason = '';
       w.events.listen((e) => _onEvent(p, e));
     } catch (e) {
       p.error = '$e';
@@ -245,7 +265,36 @@ class PluginManager extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Notes that [pluginId] answered it needs setting up, saying [reason].
+  void noteNeedsSetup(String pluginId, String reason) {
+    final p = byId(pluginId);
+    if (p == null || (p.needsSetup && p.setupReason == reason)) return;
+    p.needsSetup = true;
+    p.setupReason = reason;
+    notifyListeners();
+  }
+
+  final Map<String, Future<Uint8List?>> _icons = {};
+
+  /// The bytes of [p]'s icon file (a PNG, JPEG or WebP in its folder), or
+  /// null when it names none, it isn't there, or it isn't such a picture.
+  Future<Uint8List?> iconBytes(InstalledPlugin p) {
+    final file = p.manifest.iconFile;
+    if (file == null) return Future.value(null);
+    return _icons[p.id] ??= () async {
+      try {
+        final b = await store.read('${p.dir}/$file');
+        if (b == null || b.length > maxIconBytes || !isIconImage(b)) return null;
+        return b;
+      } catch (e) {
+        debugPrint('plugin ${p.id} icon: $e');
+        return null;
+      }
+    }();
+  }
+
   Future<void> remove(InstalledPlugin p) async {
+    _icons.remove(p.id);
     p.worker?.close();
     await store.delete(p.dir);
     await store.delete('$dataRoot/${p.id}');

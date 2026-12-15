@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:mygo_mobile/app/app.dart' show navigatorKey;
+import 'package:mygo_mobile/core/plugin/manifest.dart';
 import 'package:mygo_mobile/core/storage/store.dart';
 import 'package:mygo_mobile/data/plugins/installer.dart';
 import 'package:mygo_mobile/features/plugins/install_flow.dart';
@@ -104,7 +105,7 @@ void main() {
     expect(find.textContaining('安装失败'), findsOneWidget);
     expect(find.textContaining('需要更新版本的 MyGo Music'), findsOneWidget);
     expect(find.textContaining('0.1.99'), findsOneWidget);
-    expect(find.textContaining('0.1.25'), findsOneWidget);
+    expect(find.textContaining('0.1.27'), findsOneWidget);
     await tester.pump(const Duration(seconds: 8)); // the toast goes
     expect(find.textContaining('安装失败'), findsNothing);
   });
@@ -177,7 +178,7 @@ void main() {
     }
   });
 
-  test('kugou-lite 1.5.1 (minAppVersion 0.1.20) passes the install check', () async {
+  test('the kugou-lite checkout passes the install check', () async {
     final dir = Directory('/workspace/work/mygo-music-kugou-lite');
     if (!dir.existsSync()) return markTestSkipped('kugou-lite checkout not here');
     final files = <String, String>{};
@@ -188,7 +189,7 @@ void main() {
     }
     final pending = await Installer(store: _MemStore(), pluginsDir: 'plugins').prepareZipBytes(_zip(files));
     expect(pending.manifest.id, 'kugou-lite');
-    expect(pending.manifest.version, '1.5.1');
-    expect(pending.manifest.minAppVersion, '0.1.20');
+    expect(versionNumbers(pending.manifest.version), isNotNull);
+    expect(needsNewerApp(pending.manifest.minAppVersion), isFalse, reason: 'minAppVersion ${pending.manifest.minAppVersion}');
   });
 }

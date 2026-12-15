@@ -16,7 +16,15 @@ class MusicRepository {
     return p;
   }
 
-  Future<Object?> _call(String pluginId, String method, [Object? params]) async => _p(pluginId).call(method, params);
+  Future<Object?> _call(String pluginId, String method, [Object? params]) async {
+    try {
+      return await _p(pluginId).call(method, params);
+    } on PluginError catch (e) {
+      // The Plugins page says what it needs, and takes the listener to its settings.
+      if (e.code == PluginError.setup) _plugins.noteNeedsSetup(pluginId, e.message);
+      rethrow;
+    }
+  }
 
   static Map _map(Object? r) => (r as Map?) ?? const {};
   static List<Map> _list(Object? r) => ((r as List?) ?? const []).whereType<Map>().toList();

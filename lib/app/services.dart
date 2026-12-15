@@ -10,13 +10,16 @@ import 'package:mygo_mobile/data/navigation.dart';
 import 'package:mygo_mobile/data/player/player.dart';
 import 'package:mygo_mobile/data/player/stream_redirects.dart';
 import 'package:mygo_mobile/core/plugin/media_request.dart';
+import 'package:mygo_mobile/data/plugins/community.dart';
 import 'package:mygo_mobile/data/plugins/plugin_manager.dart';
 import 'package:mygo_mobile/data/relay/relay_client.dart';
 import 'package:mygo_mobile/data/settings/app_state.dart';
 import 'package:mygo_mobile/l10n/strings.dart';
 
 class Services {
-  Services({required this.app, required this.plugins, required this.player, MusicRepository? music, this.relay}) : music = music ?? MusicRepository(plugins) {
+  Services({required this.app, required this.plugins, required this.player, MusicRepository? music, this.relay, CommunityController? community})
+      : music = music ?? MusicRepository(plugins),
+        community = community ?? CommunityController() {
     likes = LikedStore(this.music);
   }
 
@@ -25,6 +28,9 @@ class Services {
   final Player player;
   final MusicRepository music;
   late final LikedStore likes;
+
+  /// The plugins others published on GitHub, for the Plugins page.
+  final CommunityController community;
 
   /// The relay the web build talks through (null on the phone).
   final RelayClient? relay;

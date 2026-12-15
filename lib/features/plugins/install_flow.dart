@@ -17,6 +17,8 @@ import 'package:mygo_mobile/data/relay/relay_client.dart' show RelayError;
 import 'package:mygo_mobile/l10n/strings.dart';
 import 'package:mygo_mobile/ui/ui.dart';
 
+import 'plugins_page.dart' show showInstalledPlugin;
+
 class PermissionsView extends StatelessWidget {
   const PermissionsView({super.key, required this.manifest, required this.strings, this.highlight = const []});
   final Manifest manifest;
@@ -125,7 +127,7 @@ String installErrorText(Object e, S s) {
 /// review and [commit] (write and start). Every step ends either in the
 /// plugin running or in a message through [presenter]; nothing waits forever.
 class InstallFlow {
-  InstallFlow({required this.prepare, required this.commit, required this.presenter, required this.strings, this.report});
+  InstallFlow({required this.prepare, required this.commit, required this.presenter, required this.strings, this.report, this.onInstalled});
 
   final Future<PendingInstall> Function(InstallSource source) prepare;
 
@@ -136,6 +138,10 @@ class InstallFlow {
 
   /// Where failures are logged (the relay's client log on the web).
   final void Function(String step, Object error)? report;
+
+  /// Told the id of a plugin installed or updated: the app shows it on the
+  /// Plugins page, scrolled to and marked, wherever it was installed from.
+  final void Function(String id)? onInstalled;
 
   static const prepareLimit = Duration(minutes: 2), commitLimit = Duration(minutes: 2);
 
@@ -172,6 +178,7 @@ class InstallFlow {
         throw InstallError(startError, kind: InstallErrorKind.start);
       }
       presenter.notify('${isUpdate ? s['pluginUpdated'] : s['installed']}: ${m.name} ${m.version}', error: false);
+      onInstalled?.call(m.id);
       return isUpdate ? InstallOutcome.updated : InstallOutcome.installed;
     } catch (e) {
       hide();
@@ -296,6 +303,7 @@ InstallFlow _appInstallFlow() {
     presenter: NavigatorInstallPresenter(navigatorKey, () => svc.s),
     strings: () => svc.s,
     report: (step, e) => reportClientError('install', '$step: $e'),
+    onInstalled: showInstalledPlugin,
   );
 }
 

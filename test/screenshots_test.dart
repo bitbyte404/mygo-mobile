@@ -35,6 +35,7 @@ import 'package:mygo_mobile/core/models/models.dart';
 import 'package:mygo_mobile/core/runtime/quickjs/quickjs_runtime.dart';
 import 'package:mygo_mobile/core/storage/file_store.dart';
 import 'package:mygo_mobile/data/player/player.dart';
+import 'package:mygo_mobile/data/plugins/community.dart';
 import 'package:mygo_mobile/data/plugins/plugin_manager.dart';
 import 'package:mygo_mobile/data/settings/app_state.dart';
 import 'package:mygo_mobile/features/album/album_screen.dart';
@@ -269,7 +270,8 @@ void main() {
         arch: 'arm64',
         runtime: const QuickJsRuntime(),
       );
-      svc = Services(app: app, plugins: plugins, player: Player())..connectPlayer();
+      // The Community tab's list, as GitHub answered it (a test can't reach it).
+      svc = Services(app: app, plugins: plugins, player: Player(), community: CommunityController(fetch: (q, page) async => _community))..connectPlayer();
       await plugins.init();
     });
     expect(svc.plugins.active?.running, isTrue, reason: svc.plugins.active?.error);
@@ -490,6 +492,9 @@ void main() {
       await tester.tap(find.text('我的').last);
       await settle();
       await wait();
+      // Signed out, the account card is taller: the row may sit under the tab bar.
+      await tester.ensureVisible(find.text('插件').first);
+      await tester.pump();
       await tester.tap(find.text('插件').first);
       await tester.pump();
       await settle();
@@ -501,6 +506,12 @@ void main() {
       }
       await settle();
       await shot('$p-08-plugins');
+      await tester.tap(find.text('社区'));
+      await tester.pump();
+      await settle();
+      await shot('$p-09-community');
+      await tester.tap(find.text('已安装').first);
+      await tester.pump();
     }
 
     try {
@@ -555,3 +566,11 @@ void main() {
     debugPrint('ERRORS (${errors.length}):\n${errors.join('\n')}');
   }, timeout: const Timeout(Duration(minutes: 15)));
 }
+
+// Read from GitHub on 2026-12-15.
+const _community = CommunityPage([
+  CommunityListing(repo: 'sogud/mygo-music-netease', name: 'netease', owner: 'sogud', description: '网抑云 NetEase Cloud Music plugin for MyGo Music — search, playlists, lyrics and QR sign-in', stars: 140),
+  CommunityListing(repo: 'djyde/mygo-lizhi', name: 'mygo-lizhi', owner: 'djyde', description: 'MyGo Music 插件：收听 nj-lizhi/song 收录的李志专辑与现场', stars: 86),
+  CommunityListing(repo: 'egoist/mygo-music-youtube-music', name: 'youtube-music', owner: 'egoist', description: 'YouTube Music plugin for MyGo Music', stars: 52),
+  CommunityListing(repo: 'bitbyte404/mygo-music-kugou-lite', name: 'kugou-lite', owner: 'bitbyte404', description: '酷狗概念版 / 酷狗音乐 · MyGo Music 插件', stars: 14),
+], more: false);

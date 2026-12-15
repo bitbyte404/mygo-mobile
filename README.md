@@ -49,9 +49,22 @@ Check downloads against `SHA256SUMS.txt` in the same Release.
   also when it cold-starts the app (the install waits until the app is ready). Every entry point uses the
   same install flow: a failure says why (e.g. the plugin needs a newer app, an invalid permission, a
   network error), and a success says so too.
-- **Plugin API matches desktop 0.1.25**: plugins with a `minAppVersion` up to 0.1.25 install. Covers
+- **Plugins page** (as the desktop's since 0.1.26), in the sidebar or rail, or under 我的 on a phone.
+  *Installed*: a card per plugin with its icon, version and where it came from, the hosts it can reach
+  under it, updates, settings and removal; a plugin that says it needs setting up shows what it wants
+  and takes you to its settings. *Community*: the plugins others published on GitHub (public
+  repositories with the `mygo-music-plugin` topic, most starred first), 30 at a time with a search,
+  each installed with one tap through the same permission review. A plugin just installed, from
+  anywhere, shows on *Installed*, scrolled to and marked. The list comes straight from GitHub's API,
+  on the web too; without a GitHub sign-in its search allows about ten requests a minute, so a list
+  is kept for an hour and the page says when the limit was reached.
+- **Plugin icons**: `plugin.json`'s `icon` names a square PNG, JPEG or WebP in the plugin's folder
+  (at least 120 px). One that names a file outside the folder is ignored. Without an icon, a plugin
+  installed from GitHub shows its owner's avatar, and one from a zip the first letter of its name.
+- **Plugin API matches desktop 0.1.27**: plugins with a `minAppVersion` up to 0.1.27 install. Covers
   take a `{size}` placeholder, and a plugin can send request headers with covers and audio (dropped
-  when a redirect leaves for another host).
+  when a redirect leaves for another host). Desktop-only parts (coding agents over MCP, programs
+  started with `host.spawn`) aren't available.
 - **Plugin settings** by their `plugin.json` type: text, password (masked), switch and select. Switches
   and selects save as they change; text and passwords save with Save.
 - **Browse** — the plugin's home (under a greeting), pages, albums, artists, playlists, "see all" pages, stations.
@@ -149,6 +162,7 @@ flutter test test/unit                      # no network: controllers, navigatio
 native/build.sh host
 MYGOJS_LIB=native/build/host/libmygojs.so flutter test test/kugou_live_test.dart
 MYGOJS_LIB=native/build/host/libmygojs.so flutter test test/stack_stress_test.dart   # 4 plugin isolates, 480 calls
+MYGOJS_LIB=native/build/host/libmygojs.so flutter test test/community_live_test.dart # GitHub's plugin list, installs kugou-lite from it
 ```
 
 Behind a proxy, give the plugin traffic an unauthenticated proxy with `MYGO_HTTP_PROXY=host:port`
