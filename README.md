@@ -9,8 +9,21 @@ A mobile (Flutter) music player that runs **MyGo Music plugins unchanged** — t
 loads. The app has no music service of its own: every catalogue, sign-in, stream and lyric
 comes from an installed plugin (e.g. [kugou-lite](https://github.com/bitbyte404/mygo-music-kugou-lite)).
 
-Android first (package `io.github.bitbyte404.mygo_mobile`); the code is plain Flutter + dart:ffi so
-iOS can follow.
+Android (package `io.github.bitbyte404.mygo_mobile`) and iOS 15+ (unsigned ipa); the code is plain
+Flutter + dart:ffi.
+
+## Install
+
+From [Releases](https://github.com/bitbyte404/mygo-mobile/releases):
+
+- **Android**: `mygo-mobile-<version>-arm64-v8a.apk` for most phones (`armeabi-v7a` for older
+  32-bit phones, `x86_64` for emulators).
+- **iOS 15+**: `MyGo-<version>-unsigned.ipa`. It is not signed, so install it with
+  [AltStore](https://altstore.io), [SideStore](https://sidestore.io),
+  [Sideloadly](https://sideloadly.io) or [TrollStore](https://github.com/opa334/TrollStore).
+  With a free Apple ID, AltStore/SideStore/Sideloadly installs expire after 7 days and must be refreshed.
+
+Check downloads against `SHA256SUMS.txt` in the same Release.
 
 ## Features
 
@@ -124,8 +137,9 @@ APK must be signed with the same key.
 Pushing a tag `v<version>` (it must match `version:` in `pubspec.yaml`) runs
 [`.github/workflows/release.yml`](.github/workflows/release.yml): signed split APKs
 (arm64-v8a, armeabi-v7a, x86_64) and a `linux/amd64` + `linux/arm64` image
-`ghcr.io/bitbyte404/mygo-mobile:<version>` (also `latest`), then a GitHub Release with the APKs
-and `SHA256SUMS.txt`. The signing key comes from the repository secrets
+`ghcr.io/bitbyte404/mygo-mobile:<version>` (also `latest`), an unsigned iOS ipa
+(`MyGo-<version>-unsigned.ipa`, `flutter build ios --no-codesign` on macOS), then a GitHub Release
+with the APKs, the ipa and `SHA256SUMS.txt`. The signing key comes from the repository secrets
 `ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
 
 ## Tests
@@ -159,8 +173,7 @@ release build and signing). Not yet verified on a real device:
 - the `mygo-music://install-plugin` deep link,
 - touch feel: the mini player drag, pull-to-close, lyrics scrolling and frame rate on real hardware,
 - edge-to-edge on a device (status/navigation bar colors, 3-button navigation, cutouts) and the
-  Android back gesture,
-- iOS: not built at all (needs a Mac; `libmygojs` would be linked statically / as an xcframework).
+  Android back gesture.
 
 Other gaps: no downloads / offline cache; no desktop-only plugin exports (e.g. `remoteState`
 returns `unsupported`).

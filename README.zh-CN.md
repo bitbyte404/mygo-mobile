@@ -8,8 +8,21 @@
 加载的 `plugin.json` + `index.js` 插件包完全相同。应用本身不提供任何音乐服务：所有曲库、登录、音频流和歌词
 都来自已安装的插件（例如 [kugou-lite](https://github.com/bitbyte404/mygo-music-kugou-lite)）。
 
-优先支持 Android（包名 `io.github.bitbyte404.mygo_mobile`）；代码为纯 Flutter + dart:ffi，因此
-后续可跟进 iOS。
+支持 Android（包名 `io.github.bitbyte404.mygo_mobile`）和 iOS 15+（未签名 ipa）；代码为纯
+Flutter + dart:ffi。
+
+## 安装
+
+从 [Releases](https://github.com/bitbyte404/mygo-mobile/releases) 下载：
+
+- **Android**：大多数手机用 `mygo-mobile-<版本号>-arm64-v8a.apk`（较旧的 32 位手机用
+  `armeabi-v7a`，模拟器用 `x86_64`）。
+- **iOS 15+**：`MyGo-<版本号>-unsigned.ipa`。该 ipa 未签名，请用
+  [AltStore](https://altstore.io)、[SideStore](https://sidestore.io)、
+  [Sideloadly](https://sideloadly.io) 或 [TrollStore](https://github.com/opa334/TrollStore) 安装。
+  使用免费 Apple ID 时，AltStore/SideStore/Sideloadly 安装的应用 7 天后过期，需要重新续签。
+
+可用同一 Release 中的 `SHA256SUMS.txt` 校验下载文件。
 
 ## 功能
 
@@ -120,8 +133,9 @@ APK 的更新必须使用同一个密钥签名。
 推送标签 `v<版本号>`（须与 `pubspec.yaml` 的 `version:` 一致）会运行
 [`.github/workflows/release.yml`](.github/workflows/release.yml)：构建已签名的分架构 APK
 （arm64-v8a、armeabi-v7a、x86_64）和 `linux/amd64` + `linux/arm64` 镜像
-`ghcr.io/bitbyte404/mygo-mobile:<版本号>`（同时打 `latest`），再创建 GitHub Release 并附上 APK
-和 `SHA256SUMS.txt`。签名密钥来自仓库 Secrets：
+`ghcr.io/bitbyte404/mygo-mobile:<版本号>`（同时打 `latest`），以及未签名的 iOS ipa
+（`MyGo-<版本号>-unsigned.ipa`，在 macOS 上 `flutter build ios --no-codesign`），再创建 GitHub Release
+并附上 APK、ipa 和 `SHA256SUMS.txt`。签名密钥来自仓库 Secrets：
 `ANDROID_KEYSTORE_BASE64`、`ANDROID_STORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`。
 
 ## 测试
@@ -154,8 +168,7 @@ release 构建与签名）。尚未在真机上验证：
 - `mygo-music://install-plugin` 深层链接，
 - 触控手感：迷你播放器拖动、下拉关闭、歌词滚动以及真实硬件上的帧率，
 - 真机上的 edge-to-edge 效果（状态栏/导航栏颜色、三键导航、刘海/挖孔）以及
-  Android 返回手势，
-- iOS：完全没有构建（需要 Mac；`libmygojs` 需静态链接 / 以 xcframework 形式链接）。
+  Android 返回手势。
 
 其他不足：没有下载 / 离线缓存；不支持仅限桌面端的插件导出（例如 `remoteState`
 返回 `unsupported`）。

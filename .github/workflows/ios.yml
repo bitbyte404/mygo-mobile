@@ -1,12 +1,15 @@
-# Unsigned iOS build: push to the ios-build branch (or run it by hand) ->
-# MyGo-<version>-unsigned.ipa as a workflow artifact. No tags, no Release.
-# Sign/install it yourself (AltStore, Sideloadly, TrollStore, ...).
+# Unsigned iOS test build: run it by hand (Actions -> ios -> Run workflow), or it runs on
+# pull requests touching ios/** -> MyGo-<version>-unsigned.ipa as a workflow artifact.
+# No tags, no Release (tagged releases build the ipa in release.yml).
+# Sign/install it yourself (AltStore, SideStore, Sideloadly, TrollStore, ...).
 name: ios
 
 on:
-  push:
-    branches: [ios-build]
   workflow_dispatch:
+  pull_request:
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios.yml"
 
 permissions:
   contents: read

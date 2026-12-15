@@ -1,5 +1,7 @@
 # Push a tag like v0.2.5 -> split APKs (arm64-v8a / armeabi-v7a / x86_64),
-# a multi-arch Docker image on GHCR, and a GitHub Release with the APKs attached.
+# an unsigned iOS ipa, a multi-arch Docker image on GHCR, and a GitHub Release with
+# the APKs, the ipa and SHA256SUMS.txt attached. The Release is created only after
+# every build job succeeded.
 #
 # Repository secrets (Settings -> Secrets and variables -> Actions):
 #   ANDROID_KEYSTORE_BASE64   base64 of android/keystore/release.jks
@@ -94,6 +96,53 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  ipa:
+    needs: check
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - name: Xcode
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter config --no-analytics
+      - run: flutter pub get
+      - name: Build (no codesign)
+        run: flutter build ios --release --no-codesign
+      - name: Check libmygojs symbols are in Runner
+        run: |
+          set -e
+          bin=build/ios/iphoneos/Runner.app/Runner
+          file "$bin"
+          missing=0
+          for s in mg_new mg_free mg_free_string mg_set_deadline mg_eval_script mg_eval_module \
+                   mg_run_jobs mg_call_global mg_export_names mg_memory_used; do
+            if nm -gU "$bin" | grep -q " _$s\$"; then echo "ok   $s"; else echo "MISSING $s"; missing=1; fi
+          done
+          [ $missing = 0 ] || { echo "::error::mg_* symbols missing from Runner"; exit 1; }
+      - name: Package ipa
+        run: |
+          set -e
+          mkdir -p dist/Payload
+          cp -R build/ios/iphoneos/Runner.app dist/Payload/
+          ipa="MyGo-${{ needs.check.outputs.version }}-unsigned.ipa"
+          (cd dist && zip -qry "$ipa" Payload && rm -rf Payload)
+          unzip -l "dist/$ipa" | grep -q 'Payload/Runner.app/Runner$'
+          ls -l dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ipa
+          path: dist/*.ipa
+          if-no-files-found: error
+
   docker:
     needs: check
     runs-on: ubuntu-latest
@@ -127,13 +176,25 @@ jobs:
           cache-to: type=gha,mode=max
 
   release:
-    needs: [check, apk, docker]
+    needs: [check, apk, ipa, docker]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: apk
           path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: ipa
+          path: dist
+      - name: Checksums
+        run: |
+          set -e
+          cd dist
+          rm -f SHA256SUMS.txt
+          ls *.apk *.ipa >/dev/null
+          sha256sum *.apk *.ipa > SHA256SUMS.txt
+          cat SHA256SUMS.txt
       - name: Release notes
         run: |
           img="ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')"
@@ -142,6 +203,10 @@ jobs:
           - arm64-v8a: most phones
           - armeabi-v7a: older 32-bit phones
           - x86_64: emulators / x86 tablets
+
+          ## iOS (unsigned, iOS 15+)
+          - MyGo-${{ needs.check.outputs.version }}-unsigned.ipa: sign and install it yourself with
+            AltStore, SideStore, Sideloadly or TrollStore
 
           ## Docker (web + relay, linux/amd64 + linux/arm64)
           \`\`\`
